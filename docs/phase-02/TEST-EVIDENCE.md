@@ -81,3 +81,9 @@ Command: `tools/Run-UiSmoke.ps1`. It runs a synthetic installation through the r
 - Real Win+L and sleep/resume events.
 - A process kill during recovery or re-binding.
 - 2 GB / dual-core performance.
+
+## 7. Phase 2 closure, cycle 2 (2026-11-30)
+
+Earlier sections are the record of their dates and are not changed. Cycle 2 ran on the closure working tree (uncommitted; tree hashes in PHASE-02-REVIEW-FOLLOWUP §19.3): **1,258 executions, 0 failed, 0 skipped**, 24 of 24 runs exit 0. Per combination: net10 x64 316, net10 x86 316, net48 x64 313, net48 x86 313. New tests: single Owner, owner-only backup, license entitlement (5), group ACL (3), blocklist version 2 (19). Two existing tests were adapted to the approved policies without weakening any assertion (PHASE-02-REVIEW-FOLLOWUP §19.3).
+
+After owner permission for PowerShell: cross-edition 185/185, UI smoke PASS (Modern x64 and Legacy x86, 19 steps each), compatibility kit on the host (24 checks, 4 signal reads, 4 interop sets, 4 shell smokes), hygiene and isolation OK, release-profile check failing on a development output as designed. Not run: the manual Windows checks (PHASE-02-REVIEW-FOLLOWUP §19.5) and old Windows.

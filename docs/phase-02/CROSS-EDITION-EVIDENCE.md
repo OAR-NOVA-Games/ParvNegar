@@ -33,3 +33,7 @@ The test key is generated at the start of the run and deleted at the end. The an
 
 - The 4 builds ran on one Windows 11 PC, so this proves format and edition/architecture interoperability, not other operating systems.
 - Licensing across **different** PCs is covered by the unit tests (changed-signal cases), not by real hardware changes.
+
+## 5. Phase 2 closure (2026-11-30)
+
+`tools/Run-CrossEdition.ps1` on the closure tree (after owner permission for PowerShell): **185 checks, `FAILED_CHECKS=0`**; 16 producer → consumer pairs across Modern/Legacy × x64/x86 for storage, backup, licensing and Phase 1 data. No existing storage, envelope, backup or license format changed; one additive file was introduced (`security/license-binding.json`, STORAGE-CONTRACT-CHANGES §6), which older builds ignore.

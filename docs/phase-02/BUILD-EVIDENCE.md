@@ -33,3 +33,10 @@ Release build at commit `c751f11`.
 The netstandard2.0 libraries are byte-identical between Modern and Legacy for the same architecture, as expected from deterministic builds.
 
 **Compatibility kit:** `artifacts/ParvNegar-Phase1-CompatKit.zip` (the name is kept for continuity; the contents are Phase 2), 40,261,998 bytes, SHA-256 `af93fc15626f29b05ccb08ad145c2f86b9da8e4e395df0bd215f852b825acab0`. It is larger than the Phase 1 kit because the app now includes storage, licensing and the SQLite natives.
+
+## Phase 2 closure (2026-11-30)
+
+- `dotnet restore ParvNegar.sln -p:ParvLockedRestore=true`: OK (lock files unchanged by the closure).
+- `dotnet build -c Release -f <tfm> -r <rid> --no-restore -m:1` for App, DevTool and the six test projects: 4 of 4 combinations OK, 0 warnings in the spot-checked net10 x64 build.
+- Source state: uncommitted working tree; tree hashes and artifact hashes in PHASE-02-REVIEW-FOLLOWUP §19.3. `build.ps1` itself was not run; the commands above are the ones it runs. `Build-CompatKit.ps1` (publish of all four combinations) ran after owner permission: kit zip sha256 `a1943dcb209dbcc87a4890fc2d12a6d60709c44601808b78d88de0abe9e9502e`, 40,320,020 bytes (internal, not committed).
+- `dotnet list package --vulnerable --include-transitive`: 15 of 15 projects clean. `check-native-imports.py`: `WINDOWS7_BLOCKERS=0`.

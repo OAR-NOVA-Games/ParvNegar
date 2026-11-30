@@ -1,6 +1,6 @@
 # License reissue policy
 
-Owner-approved principle: substantial hardware changes or a replacement PC require a **publisher-approved reissue**. The commercial rules are the owner's: who qualifies, how often, and whether a fee applies. This document covers only the technical workflow.
+Owner-approved principle: substantial hardware changes or a replacement PC require a **publisher-approved reissue**. Commercial reissue is approved manually by OAR NOVA, case by case, with **no automatic numeric limit** at this stage (owner decision, 2026-11-30). The commercial rules are the owner's: who qualifies, how often, and whether a fee applies. This document covers only the technical workflow.
 
 ## 1. When a reissue is needed
 
@@ -21,7 +21,15 @@ Owner-approved principle: substantial hardware changes or a replacement PC requi
        --license-id <original license id> --revision <previous + 1> --out reissued.pnlic --records <dir>
    ```
    The record is written with kind `license-reissue`. The same `license_id` and a higher `license_revision` make the history traceable.
-4. The customer imports the new license. An invalid file never replaces a valid installed license.
+4. The customer imports the new license. An invalid file never replaces a valid installed license. An initialized installation accepts only a revision of its own `license_id` that is not older than the one it knows (LICENSING-ARCHITECTURE §6a).
+
+## 2a. Moving an installation to a different entitlement (migration)
+
+A reissue **must keep** the original `license_id`. A license with a new `license_id` is refused by an initialized installation (`ForeignEntitlement`). If the publisher ever needs to move a school to a new entitlement (for example merged contracts), the supported procedure is:
+1. the publisher issues a reissue under the **original** `license_id` (preferred), or
+2. the Owner makes a portable backup (Owner-only), sets up a fresh installation with the new license and restores the backup there (Phase 6 restore).
+
+There is no import path that silently re-initializes an installation, and no license can decrypt or reset school data.
 
 ## 3. School data after a replacement PC
 

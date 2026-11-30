@@ -1,14 +1,39 @@
 # Proposed Phase 3 scope (needs owner approval)
 
+Updated 2026-11-30 (Phase 2 closure). The owner approved LMK rotation in principle for **Phase 3A**, subject to its detailed engineering review (O-LMK-ROT). Phase 3 is split into two sub-phases, each with its own review gate. **Neither has started.**
+
+## 0. Product-use rule
+
+No real student records may be accepted into operational use before the Phase 3A security lifecycle and the product-release gates (RELEASE-GATE) have passed. Phase 3B development and testing use synthetic fixtures only.
+
 ## 1. Entry gates
 
 1. Phase 2 review and an owner-approved merge of `feat/phase-02`, with the `ci` workflow green on the PR.
-2. Owner decisions:
-   - O-07 and O-08: required student fields, target-group options, «اولویت ایثارگری» values, subjects per grade, enforcement of the national-ID check digit, year closure, copy and purge rules;
-   - O-ACL: which Windows accounts may use ParvNegar on shared PCs.
-3. Preferably the compatibility kit results from Windows 7 SP1 and 8.1, to close or redirect platform risks early.
+2. **Phase 3A:** detailed engineering review of LMK-ROTATION-PLAN approved by the owner (O-PHASE3A).
+3. **Phase 3B:** Phase 3A merged; owner decisions O-07 and O-08 (required student fields, target-group options, «اولویت ایثارگری» values, subjects per grade, enforcement of the national-ID check digit, year closure, copy and purge rules).
+4. Preferably the compatibility kit results from Windows 7 SP1 and 8.1, to close or redirect platform risks early.
 
-## 2. Scope
+## 2. Phase 3A: cryptographic lifecycle and crash-safe LMK rotation
+
+Scope and acceptance criteria: LMK-ROTATION-PLAN §3–§8. Phase 3A must define and qualify:
+
+| Item | What is qualified |
+|---|---|
+| Encrypted database rekeying | `EncryptedDatabase.Rekey` to the new database key, on a copy, verified before it replaces the live file; both editions read the result |
+| Account-envelope replacement | Every active account gets a new PNKE v2 envelope for the new LMK; the database switches envelope ids and revisions in one transaction |
+| Credential re-enrollment | Accounts whose envelope cannot be re-wrapped during rotation (no password available) are marked for re-enrollment: the Owner sets a temporary password, the user must change it |
+| Recovery-envelope transitions | A new recovery key for the new LMK, pending until confirmed (same protocol as RECOVERY-POLICY §2); the old key stays valid for the old LMK until the switch commits |
+| Audit-chain continuity | The chain continues across the key change: a rotation event signed under the old audit key, then a new chain head under the new key that references it |
+| Revoked accounts | Disabled and deleted accounts get no new envelope; their old envelopes and an extracted old LMK no longer open the rekeyed database |
+| Interrupted rotation recovery | Child-process kill at every step (FaultHost harness); restart always ends with exactly one usable LMK, one active Owner and one valid recovery key |
+| Cross-edition compatibility | Modern and Legacy, x64 and x86, read and write a rotated installation (Run-CrossEdition) |
+| Old-backup limitations | Backups made before rotation stay readable only with their own passphrase and contain the old data; rotation cannot revoke them (documented, shown in the UI) |
+
+**Key compromise:** Phase 3A must distinguish **rewrapping** (new envelopes around the same LMK: cheap, revokes nothing already extracted) from **re-encryption** (new LMK, database rekeyed: needed when the LMK itself may have been copied). Rotation in Phase 3A is re-encryption of the database. Phase 5 extends it to attachment encryption and per-document keys.
+
+Also in Phase 3A: the ownership-transfer workflow (gate G-OWNER-TRANSFER, RECOVERY-POLICY §7) may be scheduled here, because it shares the pending/confirm and crash-safety machinery. It needs separate owner approval.
+
+## 3. Phase 3B: school, academic-year, classroom and student management
 
 - **School identity in the database:** `school_profile` managed in the app, owner only (`owner.school_identity`). The exact HomeTitle stays byte-identical.
 - **Academic years:** create, activate and close (`year.manage`); classrooms per grade 1–6.
@@ -20,29 +45,32 @@
 - **Authorization:** every service goes through `SessionManager.Run` with the permissions in AUTHORIZATION-MATRIX. Audit events for student changes record identifiers only.
 - **UI:** student list, detail and edit screens in RTL, Light and Dark, with the same layout matrix and UI evidence flow.
 
-## 3. Deferred (later phases)
+## 4. Deferred (later phases)
 
 - Educational and pastoral records (Phase 4).
-- Documents (Phase 5).
-- PDF and print, the backup/restore UI, the installer, and production licensing operations (Phase 6).
+- Documents, attachment encryption and per-document keys, including their rotation (Phase 5).
+- PDF and print, the backup/restore UI (Owner-only full backup, O-BACKUP-PERM), and permission-scoped exports as a separate design (Phase 6).
+- The installer, including creation of the "ParvNegar Users" group and the data-folder ACL (Phase 7).
+- Production signing-key ceremony and production licensing operations (commercial-release preparation, O-KEY-DEFER).
 
-## 4. Security work carried forward
+## 5. Security work carried forward
 
 | Item | Proposal |
 |---|---|
-| LMK rotation UI (owner) | Uses `EncryptedDatabase.Rekey` and re-wraps every envelope; needed to revoke former insiders (THREAT-MODEL T-07) |
-| Larger password blocklist | O-PWLIST |
-| Production key ceremony and Production trust anchor | O-KEY-CER, O-PROD-ANCHOR. Only after owner approval |
-| Fault-injection tests | Process kill during recovery, device re-binding and password change |
-| Real-event tests | Win+L, sleep and resume, and user switching (manual checklist with recorded results) |
+| LMK rotation | Phase 3A (§2) |
+| Ownership transfer | G-OWNER-TRANSFER; properties in RECOVERY-POLICY §7 |
+| Blocklist growth | New versions of the in-house list (PASSWORD-POLICY §4); never a dataset of unclear licence |
+| Production key ceremony and Production trust anchor | O-KEY-CER, O-PROD-ANCHOR. Only at commercial-release preparation |
+| Real-event tests | Win+L, sleep and resume, user switching, two Windows accounts, an unauthorized account (compatibility-kit manual checks 1–11, with recorded results) |
+| Power-loss durability | The kill tests end the process; they do not cut power. A power-loss qualification (VM hard reset during writes) is still open |
 
-## 5. Qualification carried forward
+## 6. Qualification carried forward
 
-- Kit runs on Windows 7 SP1, 8.1 and 10.
+- Kit runs on Windows 7 SP1, 8.1 and 10, and on a genuine 32-bit Windows.
 - A 2 GB / dual-core PC measurement.
 - Real DPI 100%, 150% and 200%.
 - A Narrator/NVDA pass.
 
-## 6. Open test gap from Phase 2
+## 7. Phase 2 test gap closed
 
-A process kill mid-recovery or mid-re-binding is not automated yet (TEST-EVIDENCE §2). Add a fault-injection hook (test builds only) in Phase 3.
+The Phase 2 gap "a process kill mid-recovery or mid-re-binding is not automated" is closed: `tests/ParvNegar.FaultHost` kills a real child process at every step of setup, recovery, re-binding, rotation, confirmation, password change and delegate reset (RECOVERY-POLICY §5a).

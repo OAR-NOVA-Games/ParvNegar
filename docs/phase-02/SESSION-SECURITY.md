@@ -22,7 +22,8 @@ The state is recomputed from disk and the license on every `Refresh()`. Before a
 
 - **Timeout:** 15 minutes (`SessionOptions.InactivityTimeout`), measured on the **monotonic clock** (`Stopwatch`). Wall-clock changes neither shorten nor extend it (tested at exactly 15:00.000 versus 14:59.999).
 - **What counts as activity:** keyboard, text, mouse-button, wheel, touch and stylus input **in ParvNegar windows** (`InputManager.PreProcessInput`). Mouse movement and input to other applications do not count.
-- **Check interval:** a background timer checks every 15 seconds, so a lock happens at most 15 seconds after the deadline.
+- **Check interval:** a background timer checks every 15 seconds, so the lock *screen* appears at most 15 seconds after the deadline.
+- **Authorization boundary (review follow-up):** `Demand` refuses every protected operation once the timeout has elapsed, and `Run` refuses to commit, whether or not the timer has run. Input that arrives after the deadline never revives the session (tested with the timer never called).
 
 ## 3. Immediate locks
 
@@ -43,7 +44,14 @@ The state is recomputed from disk and the license on every `Refresh()`. Before a
 5. Wipes the LMK and the audit-key buffers.
 6. The shell clears the current page (`PageViewModel.Clear` empties lists and messages), closes every other window, and shows the lock screen with the reason.
 
-A protected operation runs under the same lock object as `Lock()`. Locking therefore waits for a running operation, and an operation whose session ended before commit rolls back (tested).
+**Lock request from Windows event handlers (review follow-up):** handlers call `RequestLock(reason, 2 s)` and never wait longer than that.
+1. At once, a lock-requested flag is set. From then on, every new or queued protected operation is refused, and a running operation cannot commit.
+2. The session's cancellation token is cancelled (`SessionCancellation(token)` exposes it to long-running work).
+3. The database is closed and the keys are wiped:
+   - immediately, if no protected operation is running;
+   - otherwise on a worker thread, right after the running operation has rolled back.
+
+**Policy:** an operation that is running when a lock is requested is **rolled back, never committed**. Tests cover this with a real second thread and a blocked operation, and also simultaneous lock requests from 8 threads (no deadlock, one lock event). These are service-level tests with simulated events. Real Win+L, account switching, sleep and resume on Windows are listed as manual checks in PHASE-02-REVIEW-FOLLOWUP §8 and the compatibility kit.
 
 **Memory limit:** managed strings (for example `PasswordBox.Password` while it is passed to the service) and copies made by the runtime cannot be guaranteed to be erased. Byte buffers that ParvNegar controls are wiped.
 
@@ -70,18 +78,42 @@ Covered in AUDIT-LOG-FORMAT §5.
 ## 6. Concurrency and single instance
 
 - **Argon2id:** one at a time per process (`SemaphoreSlim`). A concurrent request gets `Busy`.
-- **Single instance:** `InstanceGuard` holds the named mutex `Global\ParvNegar-<hash of the data root>`, falling back to `Local\`. A second start shows «پرونگار هم‌اکنون روی این رایانه باز است…» and exits.
-- **Setup:** `setup.lock` is held exclusively during setup.
+- **Installation-wide exclusive guard (review follow-up, ADR-P2-06):**
+  - `SessionManager` opens `<root>\parvnegar.lock` with `FileShare.None` before it touches anything else, and holds it for its lifetime.
+  - That covers startup, setup, login, recovery, migration and every protected operation of the installation.
+  - The kernel enforces the share mode for every process of every Windows account and session, so two sessions cannot open one installation.
+  - The OS releases the handle when a process ends for any reason.
+  - A reparse-point root is refused.
+  - **Fail closed:** «پوشه داده‌های پرونگار هم‌اکنون در اختیار پنجره دیگری از پرونگار است…» and exit. There is no weaker fallback.
+  - Tested with real child processes: holder kill and release, four simultaneous starts, distinct roots, junction root.
+- **Advisory mutex:** `InstanceGuard` keeps `Global\ParvNegar-<hash>` only for a fast "already open" message. The `Local\` fallback was removed. Safety does not depend on the mutex.
+- **Setup:** `setup.lock` is still held exclusively during setup, inside the data-root guard.
+- **Not run:** a real two-account fast-user-switching test (manual procedure in PHASE-02-REVIEW-FOLLOWUP §6).
 
 ## 7. Data-folder ACL
+
+Policy approved by the owner on 2026-11-30 (O-ACL): a dedicated local Windows group **"ParvNegar Users"**.
 
 - **New data root:** when ParvNegar creates `%ProgramData%\OARNOVA\ParvNegar`, it applies a **protected DACL**:
   - SYSTEM: full control;
   - Administrators: full control;
-  - the Windows account that created it: full control.
+  - the local group "ParvNegar Users", when an administrator has created it: **Modify** (read, write, create, rename, delete; no permission or ownership change), inherited by files and folders (tested with a synthetic SID);
+  - the Windows account that created it: full control (it owns the folder).
+  - Other standard Windows accounts get no access.
   - Inherited "Users can read" from `%ProgramData%` is removed (tested).
-- **Existing folders** are never changed.
-- **Adding other Windows accounts** of a shared school PC is an owner decision (O-ACL). An administrator then grants them, for example `icacls … /grant "PC\User:(OI)(CI)M"`.
+- **Existing root (review follow-up):** validated at every start (`DataFolderAcl.Prepare`):
+  - **Reparse point** (junction or symbolic link): refused and left unchanged. Message «…یک میان‌بر (پیوند) به جای دیگری است…».
+  - **Inheritance from the parent, or an allow entry for Everyone, Users, Authenticated Users, Interactive, Guests or Anonymous:** the application narrows the DACL to the policy above when the current account may change it (it owns the folder). Explicit entries for named accounts or groups that an administrator added are kept. Data is never moved or deleted (tested).
+  - **The group exists but has no entry:** the entry is added (only this group, never a broad SID).
+  - **Exclusion:** narrowing runs only while ParvNegar holds the installation-wide data-root lock (§6). If another ParvNegar process holds it, the start stops with the "in use" message and the folder is unchanged (`AclOutcome.InUse`, tested). The admin script also refuses while `parvnegar.lock` is held.
+  - **Narrowing impossible, or the current account lacks read, write and delete access:** fail closed with «دسترسی پوشه داده‌های پرونگار برای کاربران دیگر ویندوز باز است…». The folder is left unchanged. An administrator runs `tools/admin/Repair-DataFolderAcl.ps1 -CreateGroup -AddMember "PC\User"`.
+  - **A Windows account that is not a member** cannot read the folder: ParvNegar stops with «پوشه داده‌های پرونگار در دسترس نیست…» (`Inaccessible`).
+- **Never** does ParvNegar add a broad group to get around a permission error. Normal runtime never needs administrator rights.
+- **Group handling:**
+  - The application resolves `<this PC>\ParvNegar Users` once and uses its **SID**; it accepts only a local machine group (never a well-known or broad SID). Localized names of built-in groups do not matter, because SYSTEM, Administrators and the broad groups are always handled by well-known SIDs.
+  - The application **never creates the group and never changes membership**. That is an administrator action: `tools/admin/Repair-DataFolderAcl.ps1 -CreateGroup -AddMember …` (elevated, `net.exe`, works on Windows 7 SP1 and later; `-WhatIf` reports without changing). The installer will do the same in Phase 7.
+  - Group membership is an operating-system prerequisite only. It never replaces ParvNegar sign-in; the LMK stays protected by password + DPAPI LocalMachine device secret.
+  - The tests use a synthetic SID and never create Windows groups or change the developer's accounts.
 - **Scope:** the ACL limits other *standard* users, not administrators.
 
 ## 8. Remembered username

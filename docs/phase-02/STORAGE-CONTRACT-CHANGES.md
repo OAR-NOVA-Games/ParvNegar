@@ -53,6 +53,27 @@ The wire format is unchanged. Reader rules and writer behavior changed (`docs/ph
 | `security/guard.key` | DPAPI blob | SESSION-SECURITY §4 |
 | `security/throttle.pnth` | 32-byte HMAC, then canonical JSON | SESSION-SECURITY §4 |
 | `security/journal.pnj` | MAC-chained lines | AUDIT-LOG-FORMAT §5 |
+| `security/license-binding.json` | Canonical JSON `PARVNEGAR-LICENSE-BINDING-V1` with an HMAC (guard key); added 2026-11-30 | LICENSING-ARCHITECTURE §6a |
 | `%LocalAppData%\…\settings.json` | Canonical JSON: theme and optional username only | SESSION-SECURITY §8 |
 
 Each format has a format or version marker. Any future change follows the Phase 1 versioning rules.
+
+## 5. Review follow-up (2026-11-29): no format change
+
+- **Database schema:** unchanged (schema 2). The meaning of `installation_info.recovery_confirmed` is now exactly "the active recovery envelope has been confirmed by an owner and has not been used for a recovery since". The value is set to 0:
+  - by setup;
+  - in the same transaction that makes a recovered password authoritative;
+  - by device re-binding.
+
+  It is set to 1 only by the confirmation transaction. Installations written by the Phase 2 head (`9746f35`) already follow this meaning: there, rotation set it to 0 and confirmation set it to 1. No migration is needed.
+- **Pending recovery envelope:** a PNKE v2 recovery envelope file in `installation/recovery/` that the database does not reference. Format unchanged. Readers already reject it, because the envelope id and revision must equal `installation_info`. It is deleted at lock or at the next sign-in.
+- **New file `parvnegar.lock`** in the data root: always empty. It exists only to be held open with `FileShare.None` (SESSION-SECURITY §6). No version marker is needed, because its content is never read.
+- **Cross-edition:** `tools/Run-CrossEdition.ps1` must still be run, because the recovery and lock code changed. Result in PHASE-02-REVIEW-FOLLOWUP §13.
+
+## 6. Phase 2 closure (2026-11-30): one additive file, no breaking change
+
+- **New file `security/license-binding.json`:** format marker `PARVNEGAR-LICENSE-BINDING-V1`, exact keys `format`, `install_id`, `license_id`, `mac`, `max_revision`. The MAC is HMAC-SHA256 under a key derived with HKDF from the existing guard key (label `ParvNegar/v1/guard/license-binding`); no new primitive. A missing, unknown or tampered file is treated as absent. Installations created before this change get the file at their next sign-in. Older builds ignore it.
+- **Database schema:** unchanged (schema 2). `installation_info.license_id` (written at setup since Phase 2) is now also checked at sign-in and recovery.
+- **License format:** unchanged. The new `LicenseStatus.ForeignEntitlement` is a result value, not a file field.
+- **Permissions:** the stored identifier `backup.create` is unchanged; it moved from the grantable list to the owner-only list, so an existing grant row is ignored.
+- **Password blocklist:** an embedded resource, not a stored format. Version line `# version: 2`.

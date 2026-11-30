@@ -52,6 +52,27 @@ Errors appear as clear Persian messages: `Strings.For(LicenseCheck)` covers miss
 
 The issuer holds no master password and cannot open school data.
 
+## 6a. Entitlement binding of an initialized installation (owner decision O-LIC-FOREIGN, 2026-11-30)
+
+`license_id` is already the stable entitlement identity: a reissue keeps it and raises `license_revision` (LICENSE-REISSUE-POLICY §2). It is preserved; **no license format change**.
+
+| Situation | Result |
+|---|---|
+| Before setup | Any signature-, edition- and hardware-valid license may be installed. Setup records its `license_id` in `installation_info` (encrypted database) |
+| Same `license_id`, same revision | Accepted again (idempotent) |
+| Same `license_id`, higher revision | Accepted; replaces the installed file |
+| Same `license_id`, lower revision than the installed file or the anchor | `Superseded`; nothing changes (tested) |
+| Different `license_id` | `ForeignEntitlement`; nothing changes (tested, signed in and before sign-in) |
+| A foreign or older license copied into the license folder by hand | Not used: the installation shows as unlicensed (tested) |
+
+**Where the binding lives:**
+- **Authoritative:** `installation_info.license_id` in the encrypted database. Sign-in and owner recovery refuse with `LicenseInvalid` when the installed license is not this entitlement (tested), so a foreign license can never be used to operate the installation.
+- **Pre-unlock anchor:** `security/license-binding.json` holds the install id, `license_id` and the highest revision seen, with an HMAC under the DPAPI LocalMachine guard key. It lets the import refuse a foreign or older license before anyone signs in. It is written at setup and at every sign-in. If it is missing or fails the MAC, it is treated as absent and re-created from the database at the next sign-in (tested).
+- **Limit:** a local administrator can delete the anchor (or roll back a disk image). A foreign license can then be imported before sign-in, but it still cannot unlock the installation, and the original license can be imported again. Older revisions are detected only where local trusted state remembers a higher one.
+- **Customer and school:** `customer_ref` is not compared separately. A license for another school or customer always has a different `license_id`, so it is refused as foreign; issuing the same `license_id` to another customer is prevented in the publisher workflow.
+- **Never:** a license grants no decryption capability, never reinitializes an installation and never deletes school data. Moving an installation to another entitlement is a publisher-authorized migration (LICENSE-REISSUE-POLICY §2a), not an import.
+- **Revocation:** unchanged (§6). Nothing here revokes a license on an offline computer.
+
 ## 6. Limits (stated, not hidden)
 
 - **Offline licensing cannot revoke** a license on a disconnected PC. A revoked or reissued license stays usable on the old PC until that PC is wiped. Revoking a signing key only stops future installs that trust the updated anchors.

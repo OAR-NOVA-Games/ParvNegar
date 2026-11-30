@@ -44,3 +44,10 @@
 - **2 GB / dual-core PCs:** NOT RUN.
 
 **Release qualification remains blocked** on runtime evidence from Windows 7 SP1, 8.1 and 10. Run the kit on those machines.
+
+## Phase 2 closure (2026-11-30)
+
+- Unchanged: Windows 7 SP1, 8.1, 10 and genuine 32-bit Windows are **NOT RUN**. WOW64 on Windows 11 does not qualify a 32-bit OS.
+- Manual Windows qualification of the security behaviour on the Windows 11 host (Win+L, sleep and resume, user switching, two authorized Windows accounts, an unauthorized account, start after abnormal termination): **NOT RUN by the agent.** These need interactive OS actions, extra Windows accounts and group changes that the closure prompt forbids on the developer's real accounts without separate approval. The compatibility kit lists them as manual checks 1–11 (`tools/compat-kit/README.txt`) with invented test accounts.
+- Windows 11 host, closure tree: UI flow PASS (Modern x64, Legacy x86), compatibility kit 24/24 checks + 4 signal reads + 4 interop sets + 4 shell smokes, cross-edition 185/185.
+- Automated substitutes (not equivalent to the real OS events): cross-process data-root lock tests with real child processes in one Windows session, child-process kill tests, simulated lock events on real threads.
