@@ -9,13 +9,15 @@
                 <TextBlock Style="{StaticResource Text.PageTitle}" Text="{x:Static vm:Strings.RecoveryKeyTitle}" />
                 <TextBlock Style="{StaticResource Text.Body}" Text="{x:Static vm:Strings.RecoveryKeyIntro}" />
                 <StackPanel Visibility="{Binding HasCode, Converter={StaticResource BoolToVisibility}}">
-                    <TextBox x:Name="CodeText" Style="{StaticResource Text.Code}" Margin="0,16,0,0" Text="{Binding Code, Mode=OneWay}" ContextMenu="{x:Null}"
+                    <TextBox x:Name="CodeText" Style="{StaticResource Text.Code}" Margin="0,16,0,0" Text="{Binding DisplayCode, Mode=OneWay}" ContextMenu="{x:Null}"
                              AutomationProperties.Name="{x:Static vm:Strings.RecoveryKey}" AutomationProperties.AutomationId="RecoveryKeyCode" />
                     <Border Style="{StaticResource Message.Warning}">
                         <StackPanel>
                             <TextBlock Style="{StaticResource Text.Base}" FontSize="14" Foreground="{DynamicResource Brush.Warning}" Text="{x:Static vm:Strings.RecoveryKeyWarning}" />
                             <TextBlock Style="{StaticResource Text.Base}" FontSize="13" Margin="0,6,0,0" Foreground="{DynamicResource Brush.Warning}" Text="{x:Static vm:Strings.RecoveryKeyStore}" />
                             <TextBlock Style="{StaticResource Text.Base}" FontSize="13" Margin="0,4,0,0" Foreground="{DynamicResource Brush.Warning}" Text="{x:Static vm:Strings.CopyToClipboardWarning}" />
+                            <TextBlock Style="{StaticResource Text.Base}" FontSize="13" Margin="0,4,0,0" Foreground="{DynamicResource Brush.Warning}" Text="{x:Static vm:Strings.RecoveryKeyPendingNote}"
+                                       Visibility="{Binding ReplacesKey, Converter={StaticResource BoolToVisibility}}" />
                         </StackPanel>
                     </Border>
                     <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.RecoveryKeyConfirmPrompt}" Target="{Binding ElementName=LastGroup}" />

@@ -47,6 +47,26 @@
     <EmbeddedResource Include="Config\trust\$(ParvTrustProfile).json" LogicalName="ParvNegar.trust-anchors.json" />
     <AssemblyMetadata Include="ParvTrustProfile" Value="$(ParvTrustProfile)" />
   </ItemGroup>
+  <PropertyGroup Condition="'$(ParvTrustProfile)' == 'Production'">
+    <DefineConstants>$(DefineConstants);PARV_PRODUCTION</DefineConstants>
+  </PropertyGroup>
+
+  <!--
+    Commercial release gate (docs/phase-02/RELEASE-GATE.md). -p:ParvCommercialRelease=true is the only way to
+    build an artifact meant for customers. It fails unless the Production profile is selected and holds at
+    least one approved production anchor (kid pn-prod-*) and no development or test anchor. A Production
+    build without anchors stays possible for internal fail-closed testing, but it is not distributable.
+    After the build, tools/check-release-profile.ps1 must pass on the exact output that is shipped.
+  -->
+  <Target Name="ParvCommercialReleaseGate" BeforeTargets="CoreCompile" Condition="'$(ParvCommercialRelease)' == 'true'">
+    <PropertyGroup>
+      <_ParvProdAnchors>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)Config\trust\Production.json'))</_ParvProdAnchors>
+    </PropertyGroup>
+    <Error Condition="'$(ParvTrustProfile)' != 'Production'" Text="Commercial release requires -p:ParvTrustProfile=Production." />
+    <Error Condition="'$(Configuration)' != 'Release'" Text="Commercial release requires the Release configuration." />
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(_ParvProdAnchors)', '&quot;kid&quot;\s*:\s*&quot;pn-prod-'))" Text="Commercial release blocked: no approved production trust anchor (owner key ceremony, SIGNING-KEY-CUSTODY.md)." />
+    <Error Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_ParvProdAnchors)', 'pn-dev-|pn-test-'))" Text="Commercial release blocked: development or test trust anchor in Production.json." />
+  </Target>
   <ItemGroup>
     <ProjectReference Include="..\ParvNegar.Licensing\ParvNegar.Licensing.csproj" />
   </ItemGroup>

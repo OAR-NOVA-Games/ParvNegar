@@ -36,6 +36,10 @@ namespace ParvNegar.App.ViewModels
         public const string AboutOffline = "این نرم‌افزار بدون نیاز به اینترنت کار می‌کند.";
         public const string AboutLicense = "مجوز";
         public const string AlreadyRunning = "پرونگار هم‌اکنون روی این رایانه باز است. لطفاً از همان پنجره استفاده کنید.";
+        public const string DataInUse = "پوشه داده‌های پرونگار هم‌اکنون در اختیار پنجره دیگری از پرونگار است؛ شاید با حساب کاربری دیگری از ویندوز روی همین رایانه. ابتدا آن پنجره را ببندید و دوباره تلاش کنید.";
+        public const string DataFolderUnavailable = "پوشه داده‌های پرونگار در دسترس نیست یا امن نیست. برای حفظ اطلاعات، برنامه باز نمی‌شود. از مدیر رایانه بخواهید دسترسی پوشه را طبق راهنمای نصب درست کند.";
+        public const string DataFolderInsecure = "دسترسی پوشه داده‌های پرونگار برای کاربران دیگر ویندوز باز است و برنامه نتوانست آن را محدود کند. برای حفظ اطلاعات، برنامه باز نمی‌شود. از مدیر رایانه بخواهید ابزار ترمیم دسترسی را اجرا کند.";
+        public const string DataFolderLink = "پوشه داده‌های پرونگار یک میان‌بر (پیوند) به جای دیگری است. برای حفظ اطلاعات، برنامه از چنین پوشه‌ای استفاده نمی‌کند. از مدیر رایانه کمک بگیرید.";
 
         // License
         public const string LicenseTitle = "مجوز نرم‌افزار";
@@ -82,6 +86,7 @@ namespace ParvNegar.App.ViewModels
         public const string RecoveryKeyConfirmPrompt = "برای تأیید، بخش آخر کلید (پنج نویسه آخر) را وارد کنید:";
         public const string RecoveryKeyConfirm = "کلید را در جای امن نگه داشته‌ام";
         public const string RecoveryKeyConfirmWrong = "بخش واردشده با کلید یکسان نیست. دوباره بررسی کنید.";
+        public const string RecoveryKeyPendingNote = "تا وقتی این کلید را تأیید نکنید، کلید بازیابی قبلی معتبر می‌ماند.";
         public const string RecoveryKeyLost = "کلید نمایش‌داده‌شده در دسترس نیست. برای امنیت، یک کلید بازیابی تازه بسازید.";
         public const string RecoveryKeyNew = "ساخت کلید بازیابی تازه";
         public const string CopyToClipboardWarning = "کلید را کپی نکنید؛ کلیپ‌بورد ویندوز برای نگهداری کلید امن نیست.";
@@ -231,6 +236,8 @@ namespace ParvNegar.App.ViewModels
                 case LicenseStatus.WrongEdition: return "این مجوز برای این نسخه یا معماری از پرونگار صادر نشده است.";
                 case LicenseStatus.DeviceMismatch: return "این مجوز برای رایانه دیگری است یا سخت‌افزار این رایانه تغییر زیادی کرده است. برای صدور دوباره با OAR NOVA تماس بگیرید.";
                 case LicenseStatus.InsufficientDeviceIdentity: return InsufficientIdentity;
+                case LicenseStatus.Superseded: return "نسخه تازه‌تری از همین مجوز روی این رایانه نصب است؛ مجوز قدیمی‌تر جایگزین آن نمی‌شود.";
+                case LicenseStatus.ForeignEntitlement: return "این مجوز متعلق به این نصب پرونگار نیست. این نصب فقط با مجوز اصلی خود یا نسخه تازه‌تر همان مجوز کار می‌کند. برای جابه‌جایی مجوز با OAR NOVA تماس بگیرید.";
                 default: return "مجوز معتبر نیست.";
             }
         }

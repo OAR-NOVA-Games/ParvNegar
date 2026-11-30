@@ -92,22 +92,30 @@ namespace ParvNegar.Application.Security
         private readonly GuardKey _guard;
         private readonly LoginThrottle _throttle;
         private readonly PreUnlockJournal _journal;
+        private readonly DataRootGuard _rootGuard;
 
         private LicenseCheck _license;
         private OwnerProvisioning _pendingProvisioning;
         private Session _session;
         private long _generation;
         private long _lastActivity;
+        private int _lockRequested;
         private AppState _state;
 
         public SessionManager(InstallationPaths paths, TrustStore trust, IDeviceSignalSource signals, IDeviceSecretProtector dpapi, IClock clock, SessionOptions options)
         {
             _paths = paths; _trust = trust; _signals = signals; _dpapi = dpapi; _clock = clock; _options = options ?? new SessionOptions();
-            _guard = new GuardKey(paths, dpapi);
-            _throttle = new LoginThrottle(paths, _guard, clock);
-            _journal = new PreUnlockJournal(paths, _guard, clock);
-            CleanupIncompleteSetups();
-            Refresh();
+            // Installation-wide exclusive guard first: nothing in the data root is read or written without it.
+            _rootGuard = DataRootGuard.Acquire(paths.Root);
+            try
+            {
+                _guard = new GuardKey(paths, dpapi);
+                _throttle = new LoginThrottle(paths, _guard, clock);
+                _journal = new PreUnlockJournal(paths, _guard, clock);
+                CleanupIncompleteSetups();
+                Refresh();
+            }
+            catch { _rootGuard.Dispose(); throw; }
         }
 
         public event EventHandler StateChanged;
@@ -156,13 +164,23 @@ namespace ParvNegar.Application.Security
             return AppState.Locked;
         }
 
-        private LicenseCheck CheckInstalledLicense()
+        private LicenseCheck CheckInstalledLicense(bool applyBinding = true)
         {
             if (!File.Exists(_paths.LicenseFile)) return null;
             byte[] bytes;
             try { bytes = File.ReadAllBytes(_paths.LicenseFile); }
             catch (IOException) { return new LicenseCheck { Status = LicenseStatus.Malformed, Detail = "unreadable" }; }
-            return LicenseVerifier.Verify(bytes, _trust, _options.Edition, _options.Architecture, DeviceBinding.Claims(_signals.Read()));
+            var check = LicenseVerifier.Verify(bytes, _trust, _options.Edition, _options.Architecture, DeviceBinding.Claims(_signals.Read()));
+            if (applyBinding && check.IsValid)
+            {
+                // A foreign or older license copied into the license folder by hand is not used by a bound installation.
+                var anchor = ReadLicenseBinding();
+                if (anchor != null && anchor.LicenseId != Guid.ParseExact(check.Claims.LicenseId, "D"))
+                    return new LicenseCheck { Status = LicenseStatus.ForeignEntitlement, Claims = check.Claims, MatchedSignals = check.MatchedSignals, Detail = "installation bound to another license" };
+                if (anchor != null && check.Claims.LicenseRevision < anchor.MaxRevision)
+                    return new LicenseCheck { Status = LicenseStatus.Superseded, Claims = check.Claims, MatchedSignals = check.MatchedSignals, Detail = "revision below the bound revision" };
+            }
+            return check;
         }
 
         private void RaiseChanged() => StateChanged?.Invoke(this, EventArgs.Empty);
@@ -187,10 +205,16 @@ namespace ParvNegar.Application.Security
             catch (LicenseFormatException) { return null; }
         }
 
-        /// <summary>Verifies and installs a license file. An invalid file never replaces a valid installed license.</summary>
+        /// <summary>
+        /// Verifies and installs a license file. An invalid file never replaces a valid installed license, and a
+        /// lower revision of the installed license (same license_id) never replaces the higher one. This
+        /// anti-downgrade rule uses the installed license file only: it cannot detect a rollback of the whole
+        /// data folder (LICENSING-ARCHITECTURE.md, review follow-up §10).
+        /// </summary>
         public LicenseCheck ImportLicense(byte[] file)
         {
             var check = LicenseVerifier.Verify(file, _trust, _options.Edition, _options.Architecture, DeviceBinding.Claims(_signals.Read()));
+            if (check.IsValid) check = ApplyEntitlementRules(check);
             _journal.Append(AuditKinds.LicenseImport, check.Claims?.LicenseId, check.Status.ToString());
             if (check.IsValid)
             {
@@ -198,10 +222,68 @@ namespace ParvNegar.Application.Security
                 {
                     if (_session != null) Audit(AuditKinds.LicenseImport, _session.Account.Id.ToString("D"), check.Claims.LicenseId, "valid", "revision " + check.Claims.LicenseRevision);
                     AtomicFile.Write(_paths.LicenseFile, file);
+                    AdvanceLicenseBinding(check.Claims);
                 }
                 Refresh();
             }
             return check;
+        }
+
+        /// <summary>
+        /// Entitlement rules for a signature- and hardware-valid license (LICENSING-ARCHITECTURE.md §6a):
+        /// an initialized installation accepts only its own license_id (re-import of the same revision is
+        /// idempotent, a higher revision replaces it), never an older revision known locally and never a
+        /// foreign license_id. The bound id comes from the database while signed in, otherwise from the
+        /// MAC-protected binding anchor. Before setup any valid license may be installed.
+        /// </summary>
+        private LicenseCheck ApplyEntitlementRules(LicenseCheck check)
+        {
+            var newId = Guid.ParseExact(check.Claims.LicenseId, "D");
+            Guid? bound = null;
+            long maxRevision = 0;
+            if (_paths.IsInitialized)
+            {
+                lock (_gate)
+                    if (_session != null) bound = AccountStore.Installation(_session.Connection)?.LicenseId;
+                var anchor = ReadLicenseBinding();
+                if (anchor != null && (bound == null || anchor.LicenseId == bound.Value)) { bound = anchor.LicenseId; maxRevision = anchor.MaxRevision; }
+            }
+            var installed = CheckInstalledLicense(applyBinding: false);
+            if (installed != null && installed.IsValid && Guid.ParseExact(installed.Claims.LicenseId, "D") == newId)
+                maxRevision = Math.Max(maxRevision, installed.Claims.LicenseRevision);
+            if (bound.HasValue && bound.Value != newId)
+                return new LicenseCheck { Status = LicenseStatus.ForeignEntitlement, Claims = check.Claims, MatchedSignals = check.MatchedSignals, Detail = "installation bound to another license" };
+            if (check.Claims.LicenseRevision < maxRevision)
+                return new LicenseCheck { Status = LicenseStatus.Superseded, Claims = check.Claims, MatchedSignals = check.MatchedSignals,
+                    Detail = "revision " + check.Claims.LicenseRevision + " < installed " + maxRevision };
+            return check;
+        }
+
+        private LicenseBinding ReadLicenseBinding()
+        {
+            if (!_paths.IsInitialized) return null;
+            try { return LicenseBinding.Read(_paths, _guard, InstallationMarker.Read(_paths.MarkerFile).InstallId); }
+            catch (Exception ex) when (ex is IOException || ex is LicenseFormatException || ex is FormatException) { return null; }
+        }
+
+        /// <summary>
+        /// Writes or raises the binding anchor, only when the bound id is known (from the database while signed
+        /// in, or from an existing anchor) and equals this license. Caller holds _gate.
+        /// </summary>
+        private void AdvanceLicenseBinding(LicenseClaims claims)
+        {
+            if (!_paths.IsInitialized || claims == null) return;
+            var id = Guid.ParseExact(claims.LicenseId, "D");
+            Guid installId;
+            Guid? bound;
+            if (_session != null) { installId = _session.InstallId; bound = AccountStore.Installation(_session.Connection)?.LicenseId; }
+            else { var anchor = ReadLicenseBinding(); if (anchor == null) return; installId = anchor.InstallId; bound = anchor.LicenseId; }
+            if (bound != id) return;
+            var current = LicenseBinding.Read(_paths, _guard, installId);
+            var rev = Math.Max(claims.LicenseRevision, current != null && current.LicenseId == id ? current.MaxRevision : 0);
+            if (current != null && current.LicenseId == id && current.MaxRevision == rev) return;
+            try { new LicenseBinding { InstallId = installId, LicenseId = id, MaxRevision = rev }.Write(_paths, _guard); }
+            catch (IOException) { } // the database binding stays authoritative
         }
 
         // ------------------------------------------------------------------ provisioning and setup
@@ -266,18 +348,24 @@ namespace ParvNegar.Application.Security
                     var recoveryKey = CryptoRandom.Bytes(32);
                     try
                     {
-                        var session = BuildInstallation(p, pw, recoveryKey);
+                        var session = BuildInstallation(p, pw, recoveryKey, out var recoveryEnvelopeId);
                         _throttle.RecordSuccess("bootstrap");
                         if (File.Exists(_paths.PendingRequestFile)) File.Delete(_paths.PendingRequestFile); // provisioning is one-time
+                        var code = TypedCode.Encode(recoveryKey, TypedCode.RecoveryKeyPurpose);
                         lock (_gate)
                         {
                             _pendingProvisioning = null;
                             StartSession(session);
+                            // The setup key is already the active recovery key (recovery_confirmed = 0). If the process
+                            // ends before the owner confirms it, the next owner sign-in requires a new key.
                             _session.RecoveryKeyPendingConfirmation = true;
+                            _session.PendingRecovery = new PendingRecoveryKey(recoveryEnvelopeId, 1, LastGroup(code), alreadyActive: true);
+                            AdvanceLicenseBinding(_license?.Claims);
                             _state = ComputeState();
                         }
+                        FaultPoints.Hit(FaultPoints.RecoveryKeyBeforePresentation);
                         RaiseChanged();
-                        return new AuthOutcome { Result = AuthResult.Success, RecoveryKeyCode = TypedCode.Encode(recoveryKey, TypedCode.RecoveryKeyPurpose) };
+                        return new AuthOutcome { Result = AuthResult.Success, RecoveryKeyCode = code };
                     }
                     finally { Bytes.Wipe(recoveryKey); }
                 }
@@ -285,7 +373,7 @@ namespace ParvNegar.Application.Security
             finally { Bytes.Wipe(pw); KdfGate.Release(); }
         }
 
-        private Session BuildInstallation(OwnerProvisioning p, byte[] pw, byte[] recoveryKey)
+        private Session BuildInstallation(OwnerProvisioning p, byte[] pw, byte[] recoveryKey, out Guid recoveryEnvelopeId)
         {
             var staging = Path.Combine(_paths.Root, "installation.staging-" + Guid.NewGuid().ToString("N"));
             var layout = new InstallationLayout(staging);
@@ -303,6 +391,7 @@ namespace ParvNegar.Application.Security
                 var ownerId = Guid.NewGuid();
                 var envId = Guid.NewGuid();
                 var recId = Guid.NewGuid();
+                recoveryEnvelopeId = recId;
                 File.WriteAllBytes(layout.AccountEnvelope(envId), KeyEnvelopeV2.WrapWithPasswordAndDevice(lmk, pw, device,
                     new EnvelopeBinding(ownerId, installId, envId, 1, EnvelopeBinding.HashUsername(p.OwnerUsername)), _options.Kdf));
                 File.WriteAllBytes(layout.RecoveryEnvelope(recId), KeyEnvelopeV2.WrapWithRecoveryKey(lmk, recoveryKey, installId, recId, 1));
@@ -329,7 +418,9 @@ namespace ParvNegar.Application.Security
                 c.Dispose(); c = null;
                 SqliteConnection.ClearAllPools();
                 File.WriteAllBytes(layout.Marker, new InstallationMarker { InstallId = installId, CreatedUtc = new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerSecond, DateTimeKind.Utc) }.Serialize());
+                FaultPoints.Hit(FaultPoints.SetupBeforePublish);
                 Directory.Move(staging, _paths.InstallationDir); // the single publishing step
+                FaultPoints.Hit(FaultPoints.SetupAfterPublish);
 
                 var live = _paths.Installed;
                 var conn = EncryptedDatabase.Open(live.Database, lmk.DatabaseKey());
@@ -380,6 +471,15 @@ namespace ParvNegar.Application.Security
             return list;
         }
 
+        /// <summary>The primary device secret only (null when unreadable or missing).</summary>
+        private byte[] LoadPrimaryDeviceSecret(Guid installId)
+        {
+            var f = _paths.Installed.DeviceSecretFile;
+            if (!File.Exists(f)) return null;
+            try { return DeviceSecret.LoadFile(f, installId, _dpapi); }
+            catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException || ex is IOException) { return null; }
+        }
+
         // ------------------------------------------------------------------ helpers shared by the partial files
 
         private static string ThrottleKey(string canonicalUsername) => "u:" + Bytes.ToHex(EnvelopeBinding.HashUsername(canonicalUsername ?? "")).Substring(0, 24);
@@ -411,7 +511,23 @@ namespace ParvNegar.Application.Security
         public void Dispose()
         {
             lock (_gate) EndSession(LockReason.Logout, raise: false);
+            _rootGuard.Dispose();
         }
+    }
+
+    /// <summary>
+    /// A recovery key that was generated and shown but is not yet authoritative (RECOVERY-POLICY.md §4). Only
+    /// its envelope id, revision and the last group of the code are kept, never the key itself.
+    /// </summary>
+    internal sealed class PendingRecoveryKey
+    {
+        public PendingRecoveryKey(Guid envelopeId, long revision, string lastGroup, bool alreadyActive)
+        { EnvelopeId = envelopeId; Revision = revision; LastGroup = lastGroup; AlreadyActive = alreadyActive; }
+        public Guid EnvelopeId { get; }
+        public long Revision { get; }
+        public string LastGroup { get; }
+        /// <summary>True only for the setup key, which is the installation's first and only recovery envelope.</summary>
+        public bool AlreadyActive { get; }
     }
 
     internal sealed class Session : IDisposable
@@ -432,7 +548,7 @@ namespace ParvNegar.Application.Security
         public AuditLog Audit { get; set; }
         public CancellationTokenSource Cancellation { get; }
         public bool RecoveryKeyPendingConfirmation { get; set; }
-        public string PendingRecoveryCodeLastGroup { get; set; }
+        public PendingRecoveryKey PendingRecovery { get; set; }
 
         public void Dispose()
         {

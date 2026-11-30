@@ -222,6 +222,10 @@ namespace ParvNegar.Licensing
         WrongEdition,
         DeviceMismatch,
         InsufficientDeviceIdentity,
+        /// <summary>Valid, but an earlier revision of the license already installed on this computer (anti-downgrade).</summary>
+        Superseded,
+        /// <summary>Valid, but for a different entitlement (license_id) than the one this initialized installation is bound to.</summary>
+        ForeignEntitlement,
     }
 
     public sealed class LicenseCheck

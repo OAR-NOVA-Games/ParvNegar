@@ -35,9 +35,14 @@ namespace ParvNegar.App
 
         public static string ParseSmokeArgument(string[] args)
         {
+#if PARV_PRODUCTION
+            // Production trust profile: the evidence harness is compiled out of the decision path (release gate).
+            return null;
+#else
             for (int i = 0; i < args.Length - 1; i++)
                 if (string.Equals(args[i], "--smoke", StringComparison.OrdinalIgnoreCase)) return Path.GetFullPath(args[i + 1]);
             return null;
+#endif
         }
 
         private static readonly StringBuilder SplashReport = new StringBuilder();

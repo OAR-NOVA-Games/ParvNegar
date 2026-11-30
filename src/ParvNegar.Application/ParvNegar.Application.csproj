@@ -12,5 +12,6 @@
   <ItemGroup>
     <InternalsVisibleTo Include="ParvNegar.Application.Tests" />
     <InternalsVisibleTo Include="ParvNegar.App" />
+    <InternalsVisibleTo Include="ParvNegar.FaultHost" />
   </ItemGroup>
 </Project>

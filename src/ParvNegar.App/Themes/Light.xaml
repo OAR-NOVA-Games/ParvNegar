@@ -38,7 +38,7 @@
     <SolidColorBrush x:Key="Brush.PrimaryHover" Color="#22375C" />
     <SolidColorBrush x:Key="Brush.SecondaryHover" Color="#E6EAEF" />
     <SolidColorBrush x:Key="Brush.InputBackground" Color="#FFFFFF" />
-    <SolidColorBrush x:Key="Brush.InputBorder" Color="#8C97A8" />
+    <SolidColorBrush x:Key="Brush.InputBorder" Color="#8490A1" />
     <SolidColorBrush x:Key="Brush.Error" Color="#A61B1B" />
     <SolidColorBrush x:Key="Brush.ErrorSurface" Color="#FDECEC" />
     <SolidColorBrush x:Key="Brush.Success" Color="#0F6B3C" />

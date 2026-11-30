@@ -25,7 +25,8 @@ namespace ParvNegar.App
             var smokeDir = SmokeRunner.ParseSmokeArgument(e.Args);
             _args = e.Args;
 
-            // One running instance per PC (two processes must never initialise or modify the same data).
+            // Fast "already open" message for a second start in the same Windows session (advisory only). The
+            // authoritative cross-session guard is the exclusive data-root lock taken by SessionManager.
             // Smoke runs use their own synthetic data root and their own instance name.
             var paths = smokeDir != null ? SmokeRunner.SyntheticRoot(smokeDir) : InstallationPaths.Default();
             _instance = new InstanceGuard();
@@ -60,9 +61,20 @@ namespace ParvNegar.App
 
         private void ShowMainAfterSplash(SplashWindow splash, string smokeDir, Stopwatch clock, TimeSpan visibleSince, InstallationPaths paths, UserSettings settings)
         {
-            DataFolderAcl.EnsureCreated(paths.Root, out _); // before anything is written into the data root
-            _security = new SessionManager(paths, BuildTrust.Load(), new WindowsDeviceSignals(), new DpapiLocalMachineProtector(), new SystemClock(),
-                new SessionOptions { Edition = Edition, Architecture = Environment.Is64BitProcess ? "x64" : "x86", AppVersion = MainViewModel.VersionString() });
+            // Data-root ACL (created protected, or validated and narrowed) before anything is written into it.
+            var acl = DataFolderAcl.Prepare(paths.Root, out _);
+            if (acl == AclOutcome.Unsafe) { FailStart(splash, Strings.DataFolderLink); return; }
+            if (acl == AclOutcome.Insecure) { FailStart(splash, Strings.DataFolderInsecure); return; }
+            if (acl == AclOutcome.Inaccessible) { FailStart(splash, Strings.DataFolderUnavailable); return; }
+            if (acl == AclOutcome.InUse) { FailStart(splash, Strings.DataInUse); return; }
+            try
+            {
+                // The SessionManager holds the installation-wide exclusive data-root guard for its whole lifetime.
+                _security = new SessionManager(paths, BuildTrust.Load(), new WindowsDeviceSignals(), new DpapiLocalMachineProtector(), new SystemClock(),
+                    new SessionOptions { Edition = Edition, Architecture = Environment.Is64BitProcess ? "x64" : "x86", AppVersion = MainViewModel.VersionString() });
+            }
+            catch (DataRootInUseException) { FailStart(splash, Strings.DataInUse); return; }
+            catch (DataRootUnavailableException) { FailStart(splash, Strings.DataFolderUnavailable); return; }
             MainWindow main = null;
             var shell = new Shell(_security, settings, new WpfFileDialogs(), Dispatcher);
             var vm = new MainViewModel(XmlSchoolProfileSource.Default(),
@@ -87,6 +99,14 @@ namespace ParvNegar.App
             var remaining = SplashWindow.MinimumDuration - (clock.Elapsed - visibleSince);
             if (remaining > TimeSpan.FromMilliseconds(15)) timer.Interval = remaining;
             timer.Start();
+        }
+
+        /// <summary>Fail closed: nothing is opened, nothing is changed, the reason is shown in Persian.</summary>
+        private void FailStart(SplashWindow splash, string message)
+        {
+            splash.Close();
+            MessageBox.Show(message, Strings.WindowTitle, MessageBoxButton.OK, MessageBoxImage.Warning, MessageBoxResult.OK, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+            Shutdown(2);
         }
 
         protected override void OnExit(ExitEventArgs e)

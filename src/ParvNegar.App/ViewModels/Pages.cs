@@ -144,22 +144,36 @@ namespace ParvNegar.App.ViewModels
         {
             if (!string.Equals(password, repeat, StringComparison.Ordinal)) { Error(Strings.PasswordsDiffer); return; }
             var r = Sm.CompleteSetup(bootstrapCode, password);
-            if (Report(r)) Shell.ShowRecoveryKey(r.RecoveryKeyCode);
+            if (Report(r)) Shell.ShowRecoveryKey(r.RecoveryKeyCode, replacesKey: false);
         }
     }
 
     public sealed class RecoveryKeyPageViewModel : PageViewModel
     {
         private string _code;
+        private bool _replacesKey;
 
-        public RecoveryKeyPageViewModel(Shell shell, string code) : base(shell)
+        public RecoveryKeyPageViewModel(Shell shell, string code, bool replacesKey) : base(shell)
         {
             _code = code;
+            _replacesKey = replacesKey;
             NewKeyCommand = new RelayCommand(NewKey);
         }
 
         public override string Title => Strings.RecoveryKeyTitle;
         public string Code => _code;
+        /// <summary>The code in lines of four groups, so a line break never splits a group.</summary>
+        public string DisplayCode => _code == null ? null : _redact ? EvidenceSample : FormatCode(_code);
+
+        private bool _redact;
+        /// <summary>
+        /// Screenshot evidence only (SmokeFlow): the page shows a deliberately non-functional, labelled sample
+        /// instead of the synthetic installation's key. The real flow (confirmation) is unchanged.
+        /// </summary>
+        internal bool RedactForEvidence { get => _redact; set { _redact = value; OnPropertyChanged(nameof(DisplayCode)); } }
+        internal const string EvidenceSample = "SYNTHETIC SAMPLE - NOT A KEY\nXXXXX-XXXXX-XXXXX-XXXXX\nXXXXX-XXXXX-XXXXX-XXXXX\nXXXXX-XXXXX-XXXXX";
+        /// <summary>A new key is pending: the previous key stays valid until this one is confirmed.</summary>
+        public bool ReplacesKey => _code != null && _replacesKey;
         public bool HasCode => _code != null;
         public bool LacksCode => _code == null;
         public bool CanRotate => Sm.CurrentAccount?.Role == AccountRole.Owner;
@@ -167,7 +181,7 @@ namespace ParvNegar.App.ViewModels
 
         public void Confirm(string lastGroup)
         {
-            if (Sm.ConfirmRecoveryKeySaved(lastGroup, _code)) { Clear(); Shell.NavigateForState(); }
+            if (Sm.ConfirmRecoveryKeySaved(lastGroup)) { Clear(); Shell.NavigateForState(); }
             else Error(Strings.RecoveryKeyConfirmWrong);
         }
 
@@ -177,13 +191,24 @@ namespace ParvNegar.App.ViewModels
             {
                 var r = Sm.RotateRecoveryKey(Sm.Token);
                 _code = r.RecoveryKeyCode;
-                OnPropertyChanged(nameof(Code)); OnPropertyChanged(nameof(HasCode)); OnPropertyChanged(nameof(LacksCode));
+                _replacesKey = true;
+                OnPropertyChanged(nameof(Code)); OnPropertyChanged(nameof(DisplayCode)); OnPropertyChanged(nameof(ReplacesKey));
+                OnPropertyChanged(nameof(HasCode)); OnPropertyChanged(nameof(LacksCode));
                 Message = null;
             }
             catch (Exception ex) when (ex is UnauthorizedOperationException || ex is SessionExpiredException) { Error(Strings.NotAllowed); }
         }
 
-        public override void Clear() { _code = null; OnPropertyChanged(nameof(Code)); base.Clear(); }
+        public override void Clear() { _code = null; OnPropertyChanged(nameof(Code)); OnPropertyChanged(nameof(DisplayCode)); base.Clear(); }
+
+        internal static string FormatCode(string code)
+        {
+            if (code == null) return null;
+            var groups = code.Split('-');
+            var lines = new System.Collections.Generic.List<string>();
+            for (int i = 0; i < groups.Length; i += 4) lines.Add(string.Join("-", groups.Skip(i).Take(4)));
+            return string.Join("\n", lines);
+        }
     }
 
     // ---------------------------------------------------------------- login, lock, password change, recovery
@@ -256,7 +281,7 @@ namespace ParvNegar.App.ViewModels
         {
             if (!string.Equals(password, repeat, StringComparison.Ordinal)) { Error(Strings.PasswordsDiffer); return; }
             var r = Sm.RecoverOwner(Username, recoveryKey, password);
-            if (Report(r)) Shell.ShowRecoveryKey(r.RecoveryKeyCode);
+            if (Report(r)) Shell.ShowRecoveryKey(r.RecoveryKeyCode, replacesKey: true);
         }
     }
 
@@ -488,7 +513,7 @@ namespace ParvNegar.App.ViewModels
 
         private void Rotate()
         {
-            try { var r = Sm.RotateRecoveryKey(Sm.Token); Shell.ShowRecoveryKey(r.RecoveryKeyCode); }
+            try { var r = Sm.RotateRecoveryKey(Sm.Token); Shell.ShowRecoveryKey(r.RecoveryKeyCode, replacesKey: true); }
             catch (Exception ex) when (ex is UnauthorizedOperationException || ex is SessionExpiredException) { Error(Strings.NotAllowed); }
         }
 

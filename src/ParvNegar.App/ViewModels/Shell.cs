@@ -47,7 +47,7 @@ namespace ParvNegar.App.ViewModels
 
         public void Show(PageViewModel page) => Page = page;
 
-        public void ShowRecoveryKey(string code) => Page = new RecoveryKeyPageViewModel(this, code);
+        public void ShowRecoveryKey(string code, bool replacesKey) => Page = new RecoveryKeyPageViewModel(this, code, replacesKey);
 
         public void NavigateForState()
         {
@@ -57,7 +57,7 @@ namespace ParvNegar.App.ViewModels
                 case AppState.Unlicensed: Page = new LicensePageViewModel(this); break;
                 case AppState.LicensedNotInitialized: Page = new ProvisioningPageViewModel(this); break;
                 case AppState.ProvisioningRequired: Page = new SetupPageViewModel(this); break;
-                case AppState.RecoveryKeyConfirmationRequired: Page = Page as RecoveryKeyPageViewModel ?? new RecoveryKeyPageViewModel(this, null); break;
+                case AppState.RecoveryKeyConfirmationRequired: Page = Page as RecoveryKeyPageViewModel ?? new RecoveryKeyPageViewModel(this, null, replacesKey: true); break;
                 case AppState.Locked: Page = new LoginPageViewModel(this, null); break;
                 case AppState.PasswordChangeRequired: Page = new ChangePasswordPageViewModel(this, required: true); break;
                 case AppState.Authenticated: Page = new WorkspacePageViewModel(this); break;

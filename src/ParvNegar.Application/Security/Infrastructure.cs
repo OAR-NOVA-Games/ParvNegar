@@ -125,13 +125,18 @@ namespace ParvNegar.Application.Security
         public const string ExportPdf = "export.pdf";
         public const string YearPromote = "year.promote";
         public const string YearManage = "year.manage";
+        /// <summary>
+        /// Full-dataset portable backup. Owner-only (owner decision O-BACKUP-PERM, 2026-11-30): never grantable, and a
+        /// legacy grant row with this identifier is ignored by Demand. Permission-scoped exports are a separate future design.
+        /// The identifier is kept unchanged because Phase 2 databases may contain it.
+        /// </summary>
         public const string BackupCreate = "backup.create";
 
         /// <summary>Grantable now (deny by default for delegates).</summary>
         public static readonly string[] Grantable =
         {
             StudentView, StudentCreate, StudentEdit, StudentDeleteRestore, EducationalRecords, PastoralRecords,
-            Documents, Print, ExportPdf, YearPromote, YearManage, BackupCreate,
+            Documents, Print, ExportPdf, YearPromote, YearManage,
         };
 
         /// <summary>Reserved for future modules: identifiers fixed now, not grantable until the module exists.</summary>
@@ -149,7 +154,7 @@ namespace ParvNegar.Application.Security
 
         public static readonly string[] OwnerOnly =
         {
-            AccountsManage, PermissionsAssign, DelegatePasswordReset, RecoveryManage, BackupRestore, LicenseManage, SchoolIdentity, AuditView,
+            AccountsManage, PermissionsAssign, DelegatePasswordReset, RecoveryManage, BackupCreate, BackupRestore, LicenseManage, SchoolIdentity, AuditView,
         };
 
         public static bool IsGrantable(string p) => Array.IndexOf(Grantable, p) >= 0;
@@ -193,6 +198,65 @@ namespace ParvNegar.Application.Security
         {
             using (var h = new System.Security.Cryptography.HMACSHA256(Hkdf.DeriveKey(Key, null, "ParvNegar/v1/guard/" + label, 32)))
                 return h.ComputeHash(data);
+        }
+    }
+
+    /// <summary>
+    /// Pre-unlock anchor of the commercial entitlement an initialized installation is bound to
+    /// (LICENSING-ARCHITECTURE.md §6a, owner decision O-LIC-FOREIGN). The authoritative binding is
+    /// installation_info.license_id in the encrypted database; this file lets the license import refuse a
+    /// foreign or older license before sign-in. It is MAC-protected with the guard key (DPAPI LocalMachine),
+    /// so it resists casual editing only: a local administrator can delete it, and then the database check
+    /// at sign-in still refuses a foreign license. Missing or invalid ⇒ treated as absent, re-created at sign-in.
+    /// <code>{"format":"PARVNEGAR-LICENSE-BINDING-V1","install_id":…,"license_id":…,"mac":hex,"max_revision":n}</code>
+    /// </summary>
+    public sealed class LicenseBinding
+    {
+        public const string Format = "PARVNEGAR-LICENSE-BINDING-V1";
+        public Guid InstallId { get; set; }
+        public Guid LicenseId { get; set; }
+        public long MaxRevision { get; set; }
+
+        public static string PathFor(InstallationPaths paths) => Path.Combine(paths.SecurityDir, "license-binding.json");
+
+        private byte[] Body() => StrictJson.Canonical(JsonValue.Obj(
+            ("format", JsonValue.Str(Format)),
+            ("install_id", JsonValue.Str(InstallId.ToString("D"))),
+            ("license_id", JsonValue.Str(LicenseId.ToString("D"))),
+            ("max_revision", JsonValue.Int(MaxRevision))));
+
+        public void Write(InstallationPaths paths, GuardKey guard)
+        {
+            var mac = Bytes.ToHex(guard.Mac("license-binding", Body()));
+            AtomicFile.Write(PathFor(paths), StrictJson.Canonical(JsonValue.Obj(
+                ("format", JsonValue.Str(Format)),
+                ("install_id", JsonValue.Str(InstallId.ToString("D"))),
+                ("license_id", JsonValue.Str(LicenseId.ToString("D"))),
+                ("mac", JsonValue.Str(mac)),
+                ("max_revision", JsonValue.Int(MaxRevision)))));
+        }
+
+        /// <summary>The verified binding for this installation, or null when absent, tampered or for another installation.</summary>
+        public static LicenseBinding Read(InstallationPaths paths, GuardKey guard, Guid installId)
+        {
+            var path = PathFor(paths);
+            if (!File.Exists(path)) return null;
+            try
+            {
+                var v = StrictJson.Parse(File.ReadAllBytes(path));
+                v.RequireExactKeys("format", "install_id", "license_id", "mac", "max_revision");
+                if (v.Get("format").AsString("format") != Format) return null;
+                var b = new LicenseBinding
+                {
+                    InstallId = Guid.ParseExact(v.Get("install_id").AsString("install_id"), "D"),
+                    LicenseId = Guid.ParseExact(v.Get("license_id").AsString("license_id"), "D"),
+                    MaxRevision = v.Get("max_revision").AsInteger("max_revision"),
+                };
+                var mac = Bytes.FromHex(v.Get("mac").AsString("mac"));
+                if (b.InstallId != installId || b.MaxRevision < 1 || !Bytes.FixedTimeEquals(mac, guard.Mac("license-binding", b.Body()))) return null;
+                return b;
+            }
+            catch (Exception ex) when (ex is IOException || ex is LicenseFormatException || ex is FormatException || ex is OverflowException) { return null; }
         }
     }
 

@@ -94,7 +94,11 @@ namespace ParvNegar.App
                 Step("04-provisioning", () => ((LicensePageViewModel)shell.Page).ContinueCommand.Execute(null));
                 Step("05-setup", () => ((ProvisioningPageViewModel)shell.Page).ImportBytes(File.ReadAllBytes(Path.Combine(dir, "owner.pnprov"))));
                 Step("06-setup-weak-password", () => ((SetupPageViewModel)shell.Page).Submit(File.ReadAllText(Path.Combine(dir, "bootstrap.txt")).Trim(), "password12345678", "password12345678"));
-                Step("07-recovery-key", () => ((SetupPageViewModel)shell.Page).Submit(File.ReadAllText(Path.Combine(dir, "bootstrap.txt")).Trim(), SyntheticOwnerPassword, SyntheticOwnerPassword));
+                Step("07-recovery-key", () =>
+                {
+                    ((SetupPageViewModel)shell.Page).Submit(File.ReadAllText(Path.Combine(dir, "bootstrap.txt")).Trim(), SyntheticOwnerPassword, SyntheticOwnerPassword);
+                    if (shell.Page is RecoveryKeyPageViewModel k) k.RedactForEvidence = true; // public evidence never shows a key, not even a synthetic one
+                });
                 Step("08-recovery-key-wrong-confirmation", () => ((RecoveryKeyPageViewModel)shell.Page).Confirm("XXXXX"));
                 Step("09-workspace", () => { var p = (RecoveryKeyPageViewModel)shell.Page; p.Confirm(p.Code.Split('-').Last()); });
                 Step("10-accounts", () =>

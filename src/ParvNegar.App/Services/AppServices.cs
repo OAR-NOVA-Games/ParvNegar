@@ -102,25 +102,27 @@ namespace ParvNegar.App.Services
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
     }
 
-    /// <summary>One running ParvNegar per Windows installation (all Windows sessions on the PC).</summary>
+    /// <summary>
+    /// Advisory single-instance check: a Global named mutex gives a quick "already open" message. It is NOT the
+    /// safety mechanism: two processes are kept away from the same installation by the exclusive data-root
+    /// guard (<see cref="DataRootGuard"/>), which works across all Windows sessions and accounts. There is no
+    /// Local-namespace fallback; when the Global namespace is refused, the data-root guard decides alone.
+    /// </summary>
     public sealed class InstanceGuard : IDisposable
     {
         private Mutex _mutex;
 
         public bool Acquire(string name)
         {
-            foreach (var scope in new[] { "Global\\", "Local\\" })
+            try
             {
-                try
-                {
-                    _mutex = new Mutex(true, scope + name, out bool created);
-                    if (created) return true;
-                    _mutex.Dispose(); _mutex = null;
-                    return false;
-                }
-                catch (UnauthorizedAccessException) { _mutex = null; } // Global namespace refused: fall back to Local
+                _mutex = new Mutex(true, "Global\\" + name, out bool created);
+                if (created) return true;
+                _mutex.Dispose(); _mutex = null;
+                return false;
             }
-            return true;
+            catch (UnauthorizedAccessException) { _mutex = null; return true; }
+            catch (WaitHandleCannotBeOpenedException) { _mutex = null; return true; }
         }
 
         public void Dispose() { try { _mutex?.ReleaseMutex(); } catch (ApplicationException) { } _mutex?.Dispose(); _mutex = null; }
@@ -157,17 +159,23 @@ namespace ParvNegar.App.Services
         {
             switch (e.Reason)
             {
-                case SessionSwitchReason.SessionLock: _sm.Lock(LockReason.WindowsLock); break;
+                case SessionSwitchReason.SessionLock: _sm.RequestLock(LockReason.WindowsLock, HandlerWait); break;
                 case SessionSwitchReason.ConsoleDisconnect:
                 case SessionSwitchReason.RemoteDisconnect:
-                case SessionSwitchReason.SessionLogoff: _sm.Lock(LockReason.SessionSwitch); break;
+                case SessionSwitchReason.SessionLogoff: _sm.RequestLock(LockReason.SessionSwitch, HandlerWait); break;
             }
         }
 
+        /// <summary>
+        /// Windows event handlers never wait long: new protected work is refused at once, and the database is
+        /// closed within this time or right after a running operation has rolled back.
+        /// </summary>
+        internal static readonly TimeSpan HandlerWait = TimeSpan.FromSeconds(2);
+
         private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
         {
-            if (e.Mode == PowerModes.Suspend) _sm.Lock(LockReason.Suspend);
-            else if (e.Mode == PowerModes.Resume) _sm.Lock(LockReason.Suspend); // defensive: nothing stays unlocked after resume
+            if (e.Mode == PowerModes.Suspend) _sm.RequestLock(LockReason.Suspend, HandlerWait);
+            else if (e.Mode == PowerModes.Resume) _sm.RequestLock(LockReason.Suspend, HandlerWait); // defensive: nothing stays unlocked after resume
         }
 
         public void Dispose()

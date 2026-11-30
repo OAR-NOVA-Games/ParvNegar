@@ -1,34 +1,132 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using ParvNegar.Application.Security;
 
 namespace ParvNegar.App.Services
 {
+    /// <summary>Result of inspecting the data root's DACL (SESSION-SECURITY.md §7).</summary>
+    public sealed class AclReport
+    {
+        public bool Exists;
+        public bool IsReparsePoint;
+        /// <summary>The DACL inherits from the parent (for %ProgramData% that means every local user may read).</summary>
+        public bool InheritsFromParent;
+        /// <summary>Allow entries for Everyone, Users, Authenticated Users, Interactive, Guests or Anonymous.</summary>
+        public List<string> BroadAccess = new List<string>();
+        /// <summary>The current Windows account has read, write and delete access (allow entries, no deny entry).</summary>
+        public bool CurrentUserHasAccess;
+        /// <summary>The local "ParvNegar Users" group exists on this PC but the root has no Modify entry for it.</summary>
+        public bool UsersGroupMissing;
+        public string Error;
+
+        public bool IsSecure => Exists && Error == null && !IsReparsePoint && !InheritsFromParent && BroadAccess.Count == 0 && CurrentUserHasAccess && !UsersGroupMissing;
+
+        public override string ToString()
+            => !Exists ? "missing" : Error != null ? "error " + Error
+             : "reparse=" + IsReparsePoint + " inherits=" + InheritsFromParent + " broad=[" + string.Join(",", BroadAccess) + "] access=" + CurrentUserHasAccess + " groupMissing=" + UsersGroupMissing;
+    }
+
     /// <summary>
-    /// Data-folder ACL policy (SESSION-SECURITY.md §7). When ParvNegar creates its data root, the folder gets
-    /// a protected DACL (no inheritance from %ProgramData%, where every local user may read):
-    ///   SYSTEM: Full control · Administrators: Full control · the Windows account that created it: Full control.
-    /// Other Windows accounts of a shared school PC are added by an administrator when the owner decides
-    /// (decision O-ACL), for example: icacls "%ProgramData%\OARNOVA\ParvNegar" /grant "PC\Secretary:(OI)(CI)M".
-    /// An existing folder is never changed (its ACL may have been set by an administrator on purpose).
+    /// Inaccessible: this Windows account may not read the folder or its ACL (for example it is not a member of
+    /// "ParvNegar Users"). InUse: the root needs narrowing but another ParvNegar process holds the data-root lock.
+    /// </summary>
+    public enum AclOutcome { Created, Secure, Repaired, Insecure, Unsafe, Inaccessible, InUse }
+
+    /// <summary>
+    /// Data-folder ACL policy (SESSION-SECURITY.md §7, owner decision O-ACL approved 2026-11-30).
+    /// Protected DACL, no inheritance from %ProgramData% (where every local user may read):
+    ///   SYSTEM: Full control · Administrators: Full control ·
+    ///   local group "ParvNegar Users" (when an administrator created it): Modify, the minimum ParvNegar needs
+    ///     (read, write, create, rename and delete files; no permission or ownership change) ·
+    ///   the Windows account that created the folder: Full control (it owns the folder) ·
+    ///   any explicit entry an administrator added for a named account or group (kept as it is).
+    /// Other standard Windows accounts get no access. Group membership is an OS-level prerequisite only: it
+    /// never replaces ParvNegar sign-in, and the LMK stays protected by password + DPAPI LocalMachine device secret.
+    /// The group is identified by its SID after one name lookup on the local machine; the application never
+    /// creates the group and never changes group membership (tools/admin/Repair-DataFolderAcl.ps1 does, elevated).
+    /// A new data root gets this DACL when ParvNegar creates it. An existing root is inspected at every start:
+    ///   - a reparse point (junction or symbolic link) is refused, never followed or repaired;
+    ///   - inheritance, a broad entry or a missing group entry is corrected only when the current account may
+    ///     change the DACL, and only while holding the installation-wide data-root lock (no other ParvNegar
+    ///     process is using the folder); the change only removes broad access or adds the approved group;
+    ///   - otherwise the application stops with a Persian message and the folder is left unchanged.
+    /// ParvNegar never adds Everyone or all local Users to make a permission error go away.
+    /// Normal runtime never requires administrator rights.
     /// </summary>
     public static class DataFolderAcl
     {
-        public static bool EnsureCreated(string root, out string detail)
+        public const string UsersGroupName = "ParvNegar Users";
+
+        /// <summary>Rights of the "ParvNegar Users" group: Modify (no ChangePermissions, no TakeOwnership).</summary>
+        public const FileSystemRights GroupRights = FileSystemRights.Modify | FileSystemRights.Synchronize;
+
+        // What ParvNegar needs on the root and (inherited) on its files: read, write, append, delete. Modify grants all of it.
+        private const FileSystemRights Required = FileSystemRights.ReadData | FileSystemRights.WriteData | FileSystemRights.AppendData | FileSystemRights.Delete;
+
+        private static readonly WellKnownSidType[] BroadSids =
         {
-            if (Directory.Exists(root)) { detail = "existing folder left unchanged"; return false; }
+            WellKnownSidType.WorldSid, WellKnownSidType.BuiltinUsersSid, WellKnownSidType.AuthenticatedUserSid,
+            WellKnownSidType.InteractiveSid, WellKnownSidType.BuiltinGuestsSid, WellKnownSidType.AnonymousSid,
+        };
+
+        /// <summary>SID of the local "ParvNegar Users" group, or null when no administrator has created it on this PC.</summary>
+        public static SecurityIdentifier ResolveUsersGroup()
+        {
+            try
+            {
+                var sid = (SecurityIdentifier)new NTAccount(Environment.MachineName, UsersGroupName).Translate(typeof(SecurityIdentifier));
+                // Only a local group of this machine (S-1-5-21-<machine>-RID), never a well-known or broad SID.
+                return sid.AccountDomainSid != null && !BroadSids.Any(t => sid.IsWellKnown(t)) ? sid : null;
+            }
+            catch (Exception ex) when (ex is IdentityNotMappedException || ex is SystemException) { return null; }
+        }
+
+        /// <summary>Creates the root with the protected DACL, or validates (and narrows) an existing root.</summary>
+        public static AclOutcome Prepare(string root, out AclReport report) => Prepare(root, ResolveUsersGroup(), out report);
+
+        /// <summary>Prepare with an explicit group SID (null: no group on this PC). Tests use synthetic SIDs.</summary>
+        public static AclOutcome Prepare(string root, SecurityIdentifier usersGroup, out AclReport report)
+        {
+            if (!Directory.Exists(root))
+            {
+                if (EnsureCreated(root, usersGroup, out var detail)) { report = Inspect(root, usersGroup); return report.IsSecure ? AclOutcome.Created : AclOutcome.Insecure; }
+                report = Inspect(root, usersGroup);
+                if (report.IsSecure) return AclOutcome.Secure;
+                report.Error = report.Error ?? detail;
+                return AclOutcome.Insecure;
+            }
+            report = Inspect(root, usersGroup);
+            if (report.IsReparsePoint) return AclOutcome.Unsafe;
+            if (report.IsSecure) return AclOutcome.Secure;
+            if (report.Error == nameof(UnauthorizedAccessException)) return AclOutcome.Inaccessible;
+            if (report.Error != null) return AclOutcome.Insecure;
+            if (!report.CurrentUserHasAccess && report.BroadAccess.Count == 0 && !report.InheritsFromParent) return AclOutcome.Inaccessible;
+            // Narrowing is maintenance on a shared folder: only while no other ParvNegar process uses it.
+            DataRootGuard guard;
+            try { guard = DataRootGuard.Acquire(root); }
+            catch (DataRootInUseException) { return AclOutcome.InUse; }
+            catch (DataRootUnavailableException) { return AclOutcome.Insecure; }
+            using (guard)
+            {
+                if (!Narrow(root, usersGroup)) return AclOutcome.Insecure;
+            }
+            report = Inspect(root, usersGroup);
+            return report.IsSecure ? AclOutcome.Repaired : AclOutcome.Insecure;
+        }
+
+        public static bool EnsureCreated(string root, out string detail) => EnsureCreated(root, ResolveUsersGroup(), out detail);
+
+        public static bool EnsureCreated(string root, SecurityIdentifier usersGroup, out string detail)
+        {
+            if (Directory.Exists(root)) { detail = "existing folder: validated by Prepare"; return false; }
             Directory.CreateDirectory(root);
             try
             {
-                var sec = new DirectorySecurity();
-                sec.SetAccessRuleProtection(true, false);
-                var inherit = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
-                sec.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
-                sec.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
-                using (var me = WindowsIdentity.GetCurrent())
-                    sec.AddAccessRule(new FileSystemAccessRule(me.User, FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
-                new DirectoryInfo(root).SetAccessControl(sec);
+                new DirectoryInfo(root).SetAccessControl(PolicySecurity(null, usersGroup));
                 detail = "protected ACL applied";
                 return true;
             }
@@ -37,6 +135,97 @@ namespace ParvNegar.App.Services
                 detail = "ACL could not be applied: " + ex.GetType().Name;
                 return false;
             }
+        }
+
+        public static AclReport Inspect(string root) => Inspect(root, ResolveUsersGroup());
+
+        public static AclReport Inspect(string root, SecurityIdentifier usersGroup)
+        {
+            var r = new AclReport { Exists = Directory.Exists(root) };
+            if (!r.Exists) return r;
+            try
+            {
+                var info = new DirectoryInfo(root);
+                r.IsReparsePoint = (info.Attributes & FileAttributes.ReparsePoint) != 0;
+                if (r.IsReparsePoint) return r;
+                var sec = info.GetAccessControl(AccessControlSections.Access);
+                var rules = sec.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToList();
+                r.InheritsFromParent = !sec.AreAccessRulesProtected;
+                var broad = BroadSids.Select(t => new SecurityIdentifier(t, null)).ToList();
+                foreach (var rule in rules.Where(x => x.AccessControlType == AccessControlType.Allow))
+                {
+                    var sid = (SecurityIdentifier)rule.IdentityReference;
+                    if (broad.Contains(sid) && !r.BroadAccess.Contains(sid.Value)) r.BroadAccess.Add(sid.Value);
+                }
+                if (usersGroup != null)
+                {
+                    var groupAllow = rules.Where(x => x.AccessControlType == AccessControlType.Allow && usersGroup.Equals(x.IdentityReference)
+                                                  && (x.PropagationFlags & PropagationFlags.InheritOnly) == 0)
+                                          .Aggregate((FileSystemRights)0, (a, x) => a | x.FileSystemRights);
+                    r.UsersGroupMissing = (groupAllow & FileSystemRights.Modify) != FileSystemRights.Modify;
+                }
+                using (var me = WindowsIdentity.GetCurrent())
+                {
+                    var mine = new HashSet<SecurityIdentifier> { me.User };
+                    if (me.Groups != null) foreach (var g in me.Groups.OfType<SecurityIdentifier>()) mine.Add(g);
+                    FileSystemRights allow = 0, deny = 0;
+                    foreach (var rule in rules)
+                    {
+                        if (!mine.Contains((SecurityIdentifier)rule.IdentityReference)) continue;
+                        if ((rule.PropagationFlags & PropagationFlags.InheritOnly) != 0) continue;
+                        if (rule.AccessControlType == AccessControlType.Allow) allow |= rule.FileSystemRights; else deny |= rule.FileSystemRights;
+                    }
+                    r.CurrentUserHasAccess = (allow & Required) == Required && (deny & Required) == 0;
+                }
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException || ex is IOException || ex is InvalidOperationException || ex is PrivilegeNotHeldException)
+            {
+                r.Error = ex.GetType().Name;
+            }
+            return r;
+        }
+
+        public static bool Narrow(string root) => Narrow(root, ResolveUsersGroup());
+
+        /// <summary>
+        /// Narrows an existing root to the policy: protected DACL, broad entries removed, explicit named entries
+        /// kept, SYSTEM / Administrators / current account / "ParvNegar Users" added. Never follows a reparse
+        /// point. Data is never moved or deleted; on failure the folder is left as it was. The caller holds the
+        /// data-root lock (Prepare does).
+        /// </summary>
+        public static bool Narrow(string root, SecurityIdentifier usersGroup)
+        {
+            try
+            {
+                var info = new DirectoryInfo(root);
+                if ((info.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+                var current = info.GetAccessControl(AccessControlSections.Access);
+                var broad = BroadSids.Select(t => new SecurityIdentifier(t, null)).ToList();
+                var keep = current.GetAccessRules(true, false, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>()
+                    .Where(x => !broad.Contains((SecurityIdentifier)x.IdentityReference)).ToList();
+                info.SetAccessControl(PolicySecurity(keep, usersGroup));
+                return true;
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException || ex is IOException || ex is PrivilegeNotHeldException || ex is InvalidOperationException)
+            {
+                return false;
+            }
+        }
+
+        private static DirectorySecurity PolicySecurity(IEnumerable<FileSystemAccessRule> explicitRules, SecurityIdentifier usersGroup)
+        {
+            var sec = new DirectorySecurity();
+            sec.SetAccessRuleProtection(true, false);
+            var inherit = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+            sec.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
+            sec.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
+            using (var me = WindowsIdentity.GetCurrent())
+                sec.AddAccessRule(new FileSystemAccessRule(me.User, FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
+            if (explicitRules != null)
+                foreach (var r in explicitRules) sec.AddAccessRule(r); // named allow and deny entries set by an administrator
+            if (usersGroup != null)
+                sec.AddAccessRule(new FileSystemAccessRule(usersGroup, GroupRights, inherit, PropagationFlags.None, AccessControlType.Allow));
+            return sec;
         }
     }
 }

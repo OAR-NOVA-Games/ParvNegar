@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Threading;
 using Microsoft.Data.Sqlite;
 using ParvNegar.Licensing;
 using ParvNegar.Security;
@@ -69,6 +71,12 @@ namespace ParvNegar.Application.Security
                 if (session == null)
                 {
                     if (failure != AuthResult.AccountDisabled) _throttle.RecordFailure(key);
+                    if (failure == AuthResult.LicenseInvalid)
+                    {
+                        _journal.Append(AuditKinds.LoginFailure, key.Substring(2, 12), "license-entitlement");
+                        Refresh();
+                        return AuthOutcome.Of(AuthResult.LicenseInvalid);
+                    }
                     _journal.Append(failure == AuthResult.AccountDisabled ? AuditKinds.LoginFailure : AuditKinds.LoginFailure, key.Substring(2, 12), failure.ToString());
                     return AuthOutcome.Of(failure == AuthResult.AccountDisabled ? AuthResult.AccountDisabled : AuthResult.InvalidCredentials);
                 }
@@ -77,6 +85,7 @@ namespace ParvNegar.Application.Security
                 {
                     StartSession(session);
                     ImportJournal();
+                    AdvanceLicenseBinding(_license?.Claims);
                     Audit(AuditKinds.LoginSuccess, session.Account.Id.ToString("D"), session.Account.Id.ToString("D"), "success");
                     CleanupOrphanEnvelopes();
                     _state = ComputeState();
@@ -85,6 +94,13 @@ namespace ParvNegar.Application.Security
                 return AuthOutcome.Of(AuthResult.Success);
             }
             finally { Bytes.Wipe(pw); KdfGate.Release(); }
+        }
+
+        /// <summary>The installed license is the entitlement recorded at setup (installation_info.license_id).</summary>
+        private bool LicenseMatchesInstallation(InstallationInfo info)
+        {
+            var l = _license;
+            return info != null && l != null && l.IsValid && Guid.TryParseExact(l.Claims.LicenseId, "D", out var id) && id == info.LicenseId;
         }
 
         /// <summary>Checks the authoritative account record. Rejects swapped, stale, disabled, deleted and transplanted envelopes.</summary>
@@ -108,6 +124,12 @@ namespace ParvNegar.Application.Security
                         acc == null ? "unknown account" : acc.EnvelopeRevision != binding.Revision ? "stale revision " + binding.Revision + " (current " + acc.EnvelopeRevision + ")" : "binding mismatch");
                     c.Dispose(); lmk.Dispose();
                     return AuthResult.InvalidCredentials;
+                }
+                if (!LicenseMatchesInstallation(info))
+                {
+                    new AuditLog(c, lmk.AuditKey(), _clock).Append(AuditKinds.SecurityFailure, null, acc.Id.ToString("D"), "license-entitlement", "installed license is not this installation's entitlement");
+                    c.Dispose(); lmk.Dispose();
+                    return AuthResult.LicenseInvalid;
                 }
                 if (acc.Status == AccountStatus.Disabled)
                 {
@@ -133,9 +155,10 @@ namespace ParvNegar.Application.Security
 
         private void StartSession(Session s)
         {
-            _session = s;
+            Interlocked.Exchange(ref _lastActivity, _clock.MonotonicMilliseconds);
+            Interlocked.Exchange(ref _lockRequested, 0);
             _generation++;
-            _lastActivity = _clock.MonotonicMilliseconds;
+            Volatile.Write(ref _session, s);
         }
 
         private void ImportJournal()
@@ -178,42 +201,100 @@ namespace ParvNegar.Application.Security
         // ------------------------------------------------------------------ lock, inactivity, logout
 
         /// <summary>Meaningful interaction inside the application (keyboard or mouse input in a ParvNegar window).</summary>
-        public void Touch() { lock (_gate) if (_session != null) _lastActivity = _clock.MonotonicMilliseconds; }
+        public void Touch()
+        {
+            // Late input never revives an expired session: once the timeout has elapsed, only a lock follows.
+            if (Volatile.Read(ref _session) != null && !InactivityElapsed()) Interlocked.Exchange(ref _lastActivity, _clock.MonotonicMilliseconds);
+        }
 
-        /// <summary>Called by a timer; locks once the inactivity timeout has elapsed (monotonic clock).</summary>
+        /// <summary>
+        /// Called by a timer to lock promptly. The timeout is also enforced at the authorization boundary:
+        /// <see cref="Demand"/> refuses any protected operation once the timeout has elapsed, even if this timer
+        /// never ran (UI thread blocked, timer suspended).
+        /// </summary>
         public bool CheckInactivity()
         {
-            lock (_gate)
-            {
-                if (_session == null) return false;
-                if (_clock.MonotonicMilliseconds - _lastActivity < (long)_options.InactivityTimeout.TotalMilliseconds) return false;
-            }
+            if (!InactivityElapsed()) return false;
             Lock(LockReason.Inactivity);
             return true;
         }
 
+        private bool InactivityElapsed()
+        {
+            var s = Volatile.Read(ref _session);
+            return s != null && _clock.MonotonicMilliseconds - Interlocked.Read(ref _lastActivity) >= (long)_options.InactivityTimeout.TotalMilliseconds;
+        }
+
+        /// <summary>
+        /// Non-blocking lock for Windows event handlers (SESSION-SECURITY.md §5). It immediately (1) marks the
+        /// session as locking, so every new or queued protected operation is refused and a running one cannot
+        /// commit, and (2) cancels the session's cancellation token. It then completes the lock (database closed,
+        /// keys wiped) within <paramref name="wait"/> if no protected operation is running, otherwise on a worker
+        /// thread as soon as that operation has rolled back. It never waits longer than <paramref name="wait"/>.
+        /// </summary>
+        public bool RequestLock(LockReason reason, TimeSpan wait)
+        {
+            BeginLock();
+            bool taken = false, had = false;
+            try
+            {
+                Monitor.TryEnter(_gate, wait, ref taken);
+                if (taken) had = CompleteLock(reason);
+            }
+            finally { if (taken) Monitor.Exit(_gate); }
+            if (taken) { RaiseLocked(had, reason); return true; }
+            ThreadPool.QueueUserWorkItem(_ => Lock(reason));
+            return false;
+        }
+
         public void Lock(LockReason reason)
         {
+            BeginLock();
             bool had;
-            lock (_gate)
-            {
-                had = _session != null;
-                EndSession(reason, raise: false);
-                _state = ComputeState();
-            }
+            lock (_gate) had = CompleteLock(reason);
+            RaiseLocked(had, reason);
+        }
+
+        private void RaiseLocked(bool had, LockReason reason)
+        {
             if (had) Locked?.Invoke(this, reason);
             RaiseChanged();
+        }
+
+        private void BeginLock()
+        {
+            var s = Volatile.Read(ref _session);
+            if (s == null) return;
+            Interlocked.Exchange(ref _lockRequested, 1);
+            try { s.Cancellation.Cancel(); } catch (ObjectDisposedException) { } catch (AggregateException) { }
+        }
+
+        /// <summary>Caller holds <see cref="_gate"/>; the caller raises the events after releasing it.</summary>
+        private bool CompleteLock(LockReason reason)
+        {
+            bool had = _session != null;
+            EndSession(reason, raise: false);
+            _state = ComputeState();
+            return had;
         }
 
         private void EndSession(LockReason reason, bool raise)
         {
             var s = _session;
+            Interlocked.Exchange(ref _lockRequested, 0);
             if (s == null) return;
             try { s.Audit.Append(reason == LockReason.Logout ? AuditKinds.Logout : AuditKinds.SessionLock, s.Account.Id.ToString("D"), null, reason.ToString()); }
             catch (Exception ex) when (ex is SqliteException || ex is InvalidOperationException) { }
             _generation++;          // invalidates every outstanding token
-            _session = null;
+            Volatile.Write(ref _session, null);
+            DiscardPendingRecoveryEnvelope(s);
             s.Dispose();            // closes the database, wipes the LMK and the audit key, cancels background work
+        }
+
+        /// <summary>The session's cancellation token: cancelled the moment a lock is requested.</summary>
+        public CancellationToken SessionCancellation(SessionToken token)
+        {
+            lock (_gate) return Demand(token, null).Cancellation.Token;
         }
 
         // ------------------------------------------------------------------ protected operations and authorization
@@ -221,7 +302,9 @@ namespace ParvNegar.Application.Security
         /// <summary>
         /// Runs a protected operation for the session that issued <paramref name="token"/>. Authorization is
         /// evaluated against the database inside the same transaction and the transaction commits only if the
-        /// session is still the same one. Locking waits for a running operation; queued operations fail.
+        /// session is still the same one, no lock was requested meanwhile and the inactivity timeout has not
+        /// elapsed. Policy: an operation that is running when a lock is requested is rolled back, never
+        /// committed; queued operations fail with <see cref="SessionExpiredException"/>.
         /// </summary>
         public T Run<T>(SessionToken token, string permission, Func<SqliteConnection, SqliteTransaction, Guid, T> work)
         {
@@ -232,9 +315,11 @@ namespace ParvNegar.Application.Security
                 {
                     Demand(token, permission, tx);
                     var result = work(s.Connection, tx, s.Account.Id);
-                    if (token.Generation != _generation || _session != s) throw new SessionExpiredException();
+                    if (token.Generation != _generation || _session != s || Volatile.Read(ref _lockRequested) != 0
+                        || s.Cancellation.IsCancellationRequested || InactivityElapsed())
+                        throw new SessionExpiredException(); // disposing the transaction rolls it back
                     tx.Commit();
-                    _lastActivity = _clock.MonotonicMilliseconds;
+                    Interlocked.Exchange(ref _lastActivity, _clock.MonotonicMilliseconds);
                     return result;
                 }
             }
@@ -266,6 +351,13 @@ namespace ParvNegar.Application.Security
         {
             var s = _session;
             if (token == null || s == null || token.Generation != _generation || token.AccountId != s.Account.Id) throw new SessionExpiredException();
+            if (Volatile.Read(ref _lockRequested) != 0) throw new SessionExpiredException();
+            if (InactivityElapsed())
+            {
+                // The 15-minute limit holds at the authorization boundary, independent of the UI timer.
+                ThreadPoolLock(LockReason.Inactivity);
+                throw new SessionExpiredException();
+            }
             var acc = AccountStore.ById(s.Connection, s.Account.Id, tx);
             if (acc == null || acc.Status != AccountStatus.Active || acc.EnvelopeId != s.Account.EnvelopeId)
             {
@@ -282,11 +374,11 @@ namespace ParvNegar.Application.Security
             return s;
         }
 
+        /// <summary>Lock from inside the gate (authorization boundary): events are raised on a worker thread.</summary>
         private void ThreadPoolLock(LockReason reason)
         {
-            EndSession(reason, raise: false);
-            _state = ComputeState();
-            System.Threading.ThreadPool.QueueUserWorkItem(_ => { Locked?.Invoke(this, reason); RaiseChanged(); });
+            bool had = CompleteLock(reason);
+            ThreadPool.QueueUserWorkItem(_ => RaiseLocked(had, reason));
         }
 
         // ------------------------------------------------------------------ own password change
@@ -330,7 +422,7 @@ namespace ParvNegar.Application.Security
                         return AuthOutcome.Of(AuthResult.InvalidCredentials);
                     }
                     _throttle.RecordSuccess(key);
-                    ReplaceEnvelope(s, acc, newPw, device, mustChange: false, AuditKinds.PasswordChange, acc.Id);
+                    ReplaceEnvelope(s, acc, newPw, device, mustChange: false, AuditKinds.PasswordChange, acc.Id, recoveryKeyUsed: false);
                     foreach (var d in devices) Bytes.Wipe(d);
                     s.Account = AccountStore.ById(s.Connection, acc.Id);
                     _state = ComputeState();
@@ -346,45 +438,75 @@ namespace ParvNegar.Application.Security
         /// account to the new envelope id and revision (optimistic check on the old revision) and appends the
         /// audit event, (3) delete the old file. A crash before (2) leaves an orphan that the next sign-in
         /// removes; a crash after (2) leaves a stale envelope that the revision check rejects.
+        /// With <paramref name="recoveryKeyUsed"/> the same transaction marks the recovery key as used
+        /// (recovery_confirmed = 0): the key stays valid, but the next owner sign-in must establish a new one.
         /// </summary>
-        private void ReplaceEnvelope(Session s, AccountRecord acc, byte[] newPw, byte[] device, bool mustChange, string auditKind, Guid actor)
+        private void ReplaceEnvelope(Session s, AccountRecord acc, byte[] newPw, byte[] device, bool mustChange, string auditKind, Guid actor, bool recoveryKeyUsed)
         {
             var newId = Guid.NewGuid();
             var newRev = acc.EnvelopeRevision + 1;
             var path = _paths.Installed.AccountEnvelope(newId);
-            File.WriteAllBytes(path, KeyEnvelopeV2.WrapWithPasswordAndDevice(s.Lmk, newPw, device,
+            AtomicFile.Write(path, KeyEnvelopeV2.WrapWithPasswordAndDevice(s.Lmk, newPw, device,
                 new EnvelopeBinding(acc.Id, s.InstallId, newId, (uint)newRev, EnvelopeBinding.HashUsername(acc.Username)), _options.Kdf));
             try
             {
+                FaultPoints.Hit(FaultPoints.EnvelopeAfterNewFile);
                 using (var tx = s.Connection.BeginTransaction(deferred: false))
                 {
                     if (!AccountStore.SetEnvelope(s.Connection, tx, acc.Id, acc.EnvelopeRevision, newId, newRev, mustChange, _clock.UtcNow))
                         throw new InvalidOperationException("Account changed concurrently.");
+                    if (recoveryKeyUsed) AccountStore.Exec(s.Connection, tx, "UPDATE installation_info SET recovery_confirmed=0 WHERE id=1;");
                     s.Audit.Append(auditKind, actor.ToString("D"), acc.Id.ToString("D"), "success", "revision " + newRev, tx: tx);
                     tx.Commit();
                 }
             }
             catch { try { File.Delete(path); } catch (IOException) { } throw; }
+            FaultPoints.Hit(FaultPoints.EnvelopeAfterCommit);
             if (acc.EnvelopeId.HasValue) try { File.Delete(_paths.Installed.AccountEnvelope(acc.EnvelopeId.Value)); } catch (IOException) { }
+            FaultPoints.Hit(FaultPoints.EnvelopeAfterOldRemoved);
         }
 
         // ------------------------------------------------------------------ recovery key confirmation and rotation
 
-        /// <summary>The owner confirms the recovery key was stored by re-typing its last group.</summary>
-        public bool ConfirmRecoveryKeySaved(string lastGroupTyped, string shownCode)
+        /// <summary>
+        /// The owner confirms that the recovery key shown last was stored, by re-typing its last group. The
+        /// expected group is held by the session, never supplied by the UI. Only this step makes a new key
+        /// authoritative: one transaction moves installation_info to the pending envelope and sets
+        /// recovery_confirmed = 1; the previous recovery envelope is deleted afterwards (RECOVERY-POLICY.md §4).
+        /// </summary>
+        public bool ConfirmRecoveryKeySaved(string lastGroupTyped)
         {
             lock (_gate)
             {
                 var s = _session;
-                if (s == null || !s.RecoveryKeyPendingConfirmation || shownCode == null) return false;
-                var expected = shownCode.Split('-').Last();
-                if (!string.Equals((lastGroupTyped ?? "").Trim().ToUpperInvariant(), expected, StringComparison.Ordinal)) return false;
+                var pending = s?.PendingRecovery;
+                if (s == null || !s.RecoveryKeyPendingConfirmation || pending == null) return false;
+                var typed = Encoding.ASCII.GetBytes((lastGroupTyped ?? "").Trim().ToUpperInvariant());
+                if (!Bytes.FixedTimeEquals(typed, Encoding.ASCII.GetBytes(pending.LastGroup))) return false;
+                var info = AccountStore.Installation(s.Connection);
+                Guid? previous = null;
+                FaultPoints.Hit(FaultPoints.RecoveryKeyBeforeConfirmCommit);
                 using (var tx = s.Connection.BeginTransaction(deferred: false))
                 {
-                    AccountStore.Exec(s.Connection, tx, "UPDATE installation_info SET recovery_confirmed=1 WHERE id=1;");
-                    s.Audit.Append(AuditKinds.RecoveryKeyConfirmed, s.Account.Id.ToString("D"), null, "confirmed", tx: tx);
+                    if (pending.AlreadyActive)
+                    {
+                        if (AccountStore.Exec(s.Connection, tx, "UPDATE installation_info SET recovery_confirmed=1 WHERE id=1 AND recovery_envelope_id=$e;",
+                            ("$e", pending.EnvelopeId.ToString("D"))) != 1) return false;
+                    }
+                    else
+                    {
+                        if (!File.Exists(_paths.Installed.RecoveryEnvelope(pending.EnvelopeId))) return false;
+                        if (AccountStore.Exec(s.Connection, tx, "UPDATE installation_info SET recovery_envelope_id=$e, recovery_revision=$r, recovery_confirmed=1 WHERE id=1 AND recovery_revision=$old;",
+                            ("$e", pending.EnvelopeId.ToString("D")), ("$r", pending.Revision), ("$old", pending.Revision - 1)) != 1) return false;
+                        previous = info.RecoveryEnvelopeId;
+                    }
+                    s.Audit.Append(AuditKinds.RecoveryKeyConfirmed, s.Account.Id.ToString("D"), null, "confirmed", "recovery revision " + pending.Revision, tx: tx);
                     tx.Commit();
                 }
+                FaultPoints.Hit(FaultPoints.RecoveryKeyAfterConfirmCommit);
+                if (previous.HasValue) try { File.Delete(_paths.Installed.RecoveryEnvelope(previous.Value)); } catch (IOException) { }
+                FaultPoints.Hit(FaultPoints.RecoveryKeyAfterOldRemoved);
+                s.PendingRecovery = null;
                 s.RecoveryKeyPendingConfirmation = false;
                 _state = ComputeState();
             }
@@ -392,7 +514,12 @@ namespace ParvNegar.Application.Security
             return true;
         }
 
-        /// <summary>Owner-only: replaces the recovery key. The old recovery envelope stops working immediately.</summary>
+        /// <summary>
+        /// Owner-only: generates a new recovery key and returns it once. The new key is pending: the current key
+        /// stays valid until the owner confirms the new one (<see cref="ConfirmRecoveryKeySaved"/>), so an
+        /// interruption can never leave the installation without a working recovery key. Protected work is
+        /// refused until the confirmation. Also used when an owner signs in while recovery_confirmed = 0.
+        /// </summary>
         public AuthOutcome RotateRecoveryKey(SessionToken token)
         {
             string code;
@@ -400,39 +527,44 @@ namespace ParvNegar.Application.Security
             {
                 var s = Demand(token, null);
                 if (s.Account.Role != AccountRole.Owner || s.Account.MustChangePassword) throw new UnauthorizedOperationException(Permissions.RecoveryManage);
-                code = RotateRecoveryKeyCore(s, AuditKinds.RecoveryKeyRotate);
+                code = IssuePendingRecoveryKey(s);
                 s.RecoveryKeyPendingConfirmation = true;
                 _state = ComputeState();
             }
+            FaultPoints.Hit(FaultPoints.RecoveryKeyBeforePresentation);
             RaiseChanged();
             return new AuthOutcome { Result = AuthResult.Success, RecoveryKeyCode = code };
         }
 
-        private string RotateRecoveryKeyCore(Session s, string auditKind)
+        /// <summary>Writes a pending recovery envelope (not referenced by the database) and returns its code.</summary>
+        private string IssuePendingRecoveryKey(Session s)
         {
+            DiscardPendingRecoveryEnvelope(s);
             var info = AccountStore.Installation(s.Connection);
             var rk = CryptoRandom.Bytes(32);
             try
             {
                 var newId = Guid.NewGuid();
                 var rev = info.RecoveryRevision + 1;
-                var path = _paths.Installed.RecoveryEnvelope(newId);
-                File.WriteAllBytes(path, KeyEnvelopeV2.WrapWithRecoveryKey(s.Lmk, rk, s.InstallId, newId, (uint)rev));
-                try
-                {
-                    using (var tx = s.Connection.BeginTransaction(deferred: false))
-                    {
-                        AccountStore.Exec(s.Connection, tx, "UPDATE installation_info SET recovery_envelope_id=$e, recovery_revision=$r, recovery_confirmed=0 WHERE id=1 AND recovery_revision=$old;",
-                            ("$e", newId.ToString("D")), ("$r", rev), ("$old", info.RecoveryRevision));
-                        s.Audit.Append(auditKind, s.Account.Id.ToString("D"), null, "success", "recovery revision " + rev, tx: tx);
-                        tx.Commit();
-                    }
-                }
-                catch { try { File.Delete(path); } catch (IOException) { } throw; }
-                try { File.Delete(_paths.Installed.RecoveryEnvelope(info.RecoveryEnvelopeId)); } catch (IOException) { }
-                return TypedCode.Encode(rk, TypedCode.RecoveryKeyPurpose);
+                AtomicFile.Write(_paths.Installed.RecoveryEnvelope(newId), KeyEnvelopeV2.WrapWithRecoveryKey(s.Lmk, rk, s.InstallId, newId, (uint)rev));
+                FaultPoints.Hit(FaultPoints.RecoveryKeyAfterPendingEnvelope);
+                var code = TypedCode.Encode(rk, TypedCode.RecoveryKeyPurpose);
+                s.PendingRecovery = new PendingRecoveryKey(newId, rev, LastGroup(code), alreadyActive: false);
+                s.Audit.Append(AuditKinds.RecoveryKeyRotate, s.Account.Id.ToString("D"), null, "pending", "recovery revision " + rev + " awaits confirmation");
+                return code;
             }
             finally { Bytes.Wipe(rk); }
         }
+
+        /// <summary>Deletes an unconfirmed pending recovery envelope. The active (or setup) key is never touched.</summary>
+        private void DiscardPendingRecoveryEnvelope(Session s)
+        {
+            var p = s.PendingRecovery;
+            s.PendingRecovery = null;
+            if (p == null || p.AlreadyActive) return;
+            try { File.Delete(_paths.Installed.RecoveryEnvelope(p.EnvelopeId)); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+
+        private static string LastGroup(string code) => code.Split('-').Last();
     }
 }

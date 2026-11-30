@@ -24,8 +24,11 @@ namespace ParvNegar.Application.Security
         /// Same device: the owner gets a new password and envelope; the old envelope is removed.
         /// Device secret unreadable (Windows reinstalled or data moved to replacement hardware): additionally a
         /// new device secret is created, every other account's envelope is removed and those accounts must be
-        /// reset by the owner (device re-binding). In both cases the recovery key is rotated immediately and the
-        /// new key is returned once. No account is ever created by recovery.
+        /// reset by the owner (device re-binding). The transaction that makes the new password authoritative
+        /// also marks the used recovery key (recovery_confirmed = 0). A new recovery key is then generated as a
+        /// pending key and returned once; the used key stays valid until the owner confirms the new one, and an
+        /// owner who signs in while recovery_confirmed = 0 must establish a new key before any protected work.
+        /// No account is ever created by recovery.
         /// </summary>
         public AuthOutcome RecoverOwner(string username, string recoveryCode, string newPassword)
         {
@@ -72,25 +75,44 @@ namespace ParvNegar.Application.Security
                     return RecoveryFailed("rejected");
                 }
 
+                if (!LicenseMatchesInstallation(info))
+                {
+                    new AuditLog(c, lmk.AuditKey(), _clock).Append(AuditKinds.RecoveryFailure, null, owner.Id.ToString("D"), "rejected", "license-entitlement");
+                    c.Dispose(); lmk.Dispose();
+                    return AuthOutcome.Of(AuthResult.LicenseInvalid);
+                }
                 var session = new Session(c, lmk, owner, marker.InstallId, _clock);
-                var devices = LoadDeviceSecrets(marker.InstallId);
-                bool rebind = devices.Count == 0;
-                byte[] device = rebind ? null : devices[0];
+                // Re-binding is decided by the primary device secret only. A device.pnds.new left by an interrupted
+                // re-binding is discarded and the re-binding is redone, whether or not its transaction committed.
+                var device = LoadPrimaryDeviceSecret(marker.InstallId);
+                bool rebind = device == null;
                 string newCode;
                 lock (_gate)
                 {
                     StartSession(session);
-                    ImportJournal();
-                    if (rebind) device = RebindDevice(session, marker.InstallId, pw);
-                    else ReplaceEnvelope(session, owner, pw, device, mustChange: false, AuditKinds.Recovery, owner.Id);
-                    newCode = RotateRecoveryKeyCore(session, AuditKinds.RecoveryKeyRotate);
-                    session.Account = AccountStore.ById(c, owner.Id);
-                    session.RecoveryKeyPendingConfirmation = true;
-                    _throttle.RecordSuccess("recovery");
-                    _state = ComputeState();
+                    try
+                    {
+                        ImportJournal();
+                        AdvanceLicenseBinding(_license?.Claims);
+                        if (rebind) device = RebindDevice(session, marker.InstallId, pw);
+                        else ReplaceEnvelope(session, owner, pw, device, mustChange: false, AuditKinds.Recovery, owner.Id, recoveryKeyUsed: true);
+                        FaultPoints.Hit(FaultPoints.RecoveryAfterPasswordCommit);
+                        _throttle.RecordSuccess("recovery");
+                        session.Account = AccountStore.ById(c, owner.Id);
+                        session.RecoveryKeyPendingConfirmation = true;
+                        newCode = IssuePendingRecoveryKey(session);
+                        _state = ComputeState();
+                    }
+                    catch
+                    {
+                        // Never leave a half-recovered session open: the persistent state is consistent at every step.
+                        EndSession(LockReason.Explicit, raise: false);
+                        _state = ComputeState();
+                        throw;
+                    }
                 }
-                foreach (var d in devices) Bytes.Wipe(d);
                 Bytes.Wipe(device);
+                FaultPoints.Hit(FaultPoints.RecoveryKeyBeforePresentation);
                 RaiseChanged();
                 return new AuthOutcome { Result = AuthResult.Success, RecoveryKeyCode = newCode };
             }
@@ -106,10 +128,11 @@ namespace ParvNegar.Application.Security
 
         /// <summary>
         /// Device re-binding after the device secret became unreadable. Order: new device secret written as
-        /// device.pnds.new and the owner's new envelope (both unused yet) → one DB transaction (owner moves to the
-        /// new envelope; every other account loses its envelope and must be reset; device_generation + 1) →
-        /// device.pnds.new replaces device.pnds → old envelopes deleted. A crash after the transaction is
-        /// finished by the next sign-in, which also accepts the pending device secret.
+        /// device.pnds.new and the owner's new envelope (both unused yet), then one DB transaction (owner moves to
+        /// the new envelope; every other account loses its envelope and must be reset; device_generation + 1;
+        /// recovery key marked as used), then device.pnds.new replaces device.pnds, then old envelopes are
+        /// deleted. A crash after the transaction is finished by the next sign-in, which also accepts the pending
+        /// device secret; a crash before it leaves the old state, and recovery can simply be repeated.
         /// </summary>
         private byte[] RebindDevice(Session s, Guid installId, byte[] pw)
         {
@@ -117,23 +140,27 @@ namespace ParvNegar.Application.Security
             var pending = layout.DeviceSecretFile + ".new";
             if (File.Exists(pending)) File.Delete(pending);
             var device = DeviceSecret.CreateFile(pending, installId, _dpapi);
+            FaultPoints.Hit(FaultPoints.RebindAfterPendingDevice);
             var owner = AccountStore.ById(s.Connection, s.Account.Id);
             var newId = Guid.NewGuid();
             var newRev = owner.EnvelopeRevision + 1;
-            File.WriteAllBytes(layout.AccountEnvelope(newId), KeyEnvelopeV2.WrapWithPasswordAndDevice(s.Lmk, pw, device,
+            AtomicFile.Write(layout.AccountEnvelope(newId), KeyEnvelopeV2.WrapWithPasswordAndDevice(s.Lmk, pw, device,
                 new EnvelopeBinding(owner.Id, installId, newId, (uint)newRev, EnvelopeBinding.HashUsername(owner.Username)), _options.Kdf));
+            FaultPoints.Hit(FaultPoints.EnvelopeAfterNewFile);
             var others = AccountStore.All(s.Connection).Where(a => a.Id != owner.Id && a.EnvelopeId.HasValue).ToList();
             using (var tx = s.Connection.BeginTransaction(deferred: false))
             {
                 if (!AccountStore.SetEnvelope(s.Connection, tx, owner.Id, owner.EnvelopeRevision, newId, newRev, false, _clock.UtcNow)) throw new InvalidOperationException("owner changed");
                 foreach (var a in others) AccountStore.SetEnvelope(s.Connection, tx, a.Id, a.EnvelopeRevision, null, a.EnvelopeRevision + 1, true, _clock.UtcNow);
-                AccountStore.Exec(s.Connection, tx, "UPDATE installation_info SET device_generation=device_generation+1 WHERE id=1;");
+                AccountStore.Exec(s.Connection, tx, "UPDATE installation_info SET device_generation=device_generation+1, recovery_confirmed=0 WHERE id=1;");
                 s.Audit.Append(AuditKinds.DeviceRebind, owner.Id.ToString("D"), null, "success", others.Count + " other account(s) need a password reset", tx: tx);
                 s.Audit.Append(AuditKinds.Recovery, owner.Id.ToString("D"), owner.Id.ToString("D"), "success", "with device re-binding", tx: tx);
                 tx.Commit();
             }
-            File.Copy(pending, layout.DeviceSecretFile, true);
+            FaultPoints.Hit(FaultPoints.RebindAfterCommit);
+            AtomicFile.Write(layout.DeviceSecretFile, File.ReadAllBytes(pending));
             File.Delete(pending);
+            FaultPoints.Hit(FaultPoints.RebindAfterDeviceReplaced);
             if (owner.EnvelopeId.HasValue) try { File.Delete(layout.AccountEnvelope(owner.EnvelopeId.Value)); } catch (IOException) { }
             foreach (var a in others) try { File.Delete(layout.AccountEnvelope(a.EnvelopeId.Value)); } catch (IOException) { }
             return device;
@@ -168,7 +195,7 @@ namespace ParvNegar.Application.Security
                     var device = LoadDeviceSecrets(s.InstallId).FirstOrDefault();
                     if (device == null) return AuthOutcome.Of(AuthResult.DeviceUnavailable);
                     var path = _paths.Installed.AccountEnvelope(envId);
-                    File.WriteAllBytes(path, KeyEnvelopeV2.WrapWithPasswordAndDevice(s.Lmk, pw, device, new EnvelopeBinding(id, s.InstallId, envId, 1, EnvelopeBinding.HashUsername(canonical)), _options.Kdf));
+                    AtomicFile.Write(path, KeyEnvelopeV2.WrapWithPasswordAndDevice(s.Lmk, pw, device, new EnvelopeBinding(id, s.InstallId, envId, 1, EnvelopeBinding.HashUsername(canonical)), _options.Kdf));
                     Bytes.Wipe(device);
                     try
                     {
@@ -207,7 +234,7 @@ namespace ParvNegar.Application.Security
                     if (problem != PasswordProblem.None) return new AuthOutcome { Result = AuthResult.PasswordPolicy, PasswordProblem = problem };
                     var device = LoadDeviceSecrets(s.InstallId).FirstOrDefault();
                     if (device == null) return AuthOutcome.Of(AuthResult.DeviceUnavailable);
-                    ReplaceEnvelope(s, acc, pw, device, mustChange: true, AuditKinds.PasswordReset, s.Account.Id);
+                    ReplaceEnvelope(s, acc, pw, device, mustChange: true, AuditKinds.PasswordReset, s.Account.Id, recoveryKeyUsed: false);
                     Bytes.Wipe(device);
                 }
                 return AuthOutcome.Of(AuthResult.Success);
@@ -223,6 +250,9 @@ namespace ParvNegar.Application.Security
                 if (acc.Status == AccountStatus.Deleted) throw new UnauthorizedOperationException(Permissions.AccountsManage);
                 if (acc.IsActiveOwner && status != AccountStatus.Active && AccountStore.ActiveOwnerCount(c, tx) <= 1)
                     throw new LastOwnerException();
+                // Re-enabling a disabled Owner record while another Owner is active would create a second active Owner.
+                if (acc.Role == AccountRole.Owner && !acc.IsActiveOwner && status == AccountStatus.Active && AccountStore.ActiveOwnerCount(c, tx) >= 1)
+                    throw new OwnershipTransferRequiredException();
                 AccountStore.SetStatusRole(c, tx, acc.Id, status, acc.Role, _clock.UtcNow);
                 if (status == AccountStatus.Deleted)
                 {
@@ -243,9 +273,12 @@ namespace ParvNegar.Application.Security
             {
                 var acc = AccountStore.ById(c, accountId, tx) ?? throw new UnauthorizedOperationException(Permissions.AccountsManage);
                 if (acc.Status == AccountStatus.Deleted) throw new UnauthorizedOperationException(Permissions.AccountsManage);
+                // Single Owner (owner decision O-MULTIOWNER, 2026-11-30): a role change never creates an Owner.
+                // Ownership moves only through the dedicated transfer operation, which is deferred behind gate G-OWNER-TRANSFER.
+                if (role == AccountRole.Owner && acc.Role != AccountRole.Owner) throw new OwnershipTransferRequiredException();
                 if (acc.IsActiveOwner && role != AccountRole.Owner && AccountStore.ActiveOwnerCount(c, tx) <= 1) throw new LastOwnerException();
+                if (acc.Role == role) return 0;
                 AccountStore.SetStatusRole(c, tx, acc.Id, acc.Status, role, _clock.UtcNow);
-                if (role == AccountRole.Owner) AccountStore.Exec(c, tx, "DELETE FROM account_permission WHERE account_id=$a;", ("$a", acc.Id.ToString("D")));
                 _session.Audit.Append(AuditKinds.PermissionChange, actor.ToString("D"), acc.Id.ToString("D"), "role " + role, tx: tx);
                 return 0;
             });
@@ -274,6 +307,15 @@ namespace ParvNegar.Application.Security
         {
             lock (_gate) return Demand(token, Permissions.AuditView).Audit.Verify();
         }
+    }
+
+    /// <summary>
+    /// The operation would create a second active Owner. Ownership transfer is a dedicated, authenticated,
+    /// crash-safe operation (RECOVERY-POLICY.md §7, gate G-OWNER-TRANSFER); it is not available in Phase 2.
+    /// </summary>
+    public sealed class OwnershipTransferRequiredException : Exception
+    {
+        public OwnershipTransferRequiredException() : base("An installation has exactly one active owner. Ownership transfer is a separate operation that is not available yet.") { }
     }
 
     public sealed class LastOwnerException : Exception
