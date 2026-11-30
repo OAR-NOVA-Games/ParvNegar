@@ -27,8 +27,11 @@ foreach ($tfm in @("net10.0-windows", "net48")) {
                       "--logger", "trx;LogFileName=$p.trx", "--results-directory", $dir)
             $targs += "--no-restore"
             if ($NoBuild) { $targs += "--no-build" }
+            # Windows PowerShell 5.1 turns native stderr into a terminating error under "Stop": record it as a failed run instead.
+            $ErrorActionPreference = "Continue"
             $text = & dotnet @targs 2>&1 | Out-String
             $code = $LASTEXITCODE
+            $ErrorActionPreference = "Stop"
             $line = ($text -split "`n" | Where-Object { $_ -match "(Passed!|Failed!)" } | Select-Object -Last 1)
             if (-not $line) { $line = "NO SUMMARY (exit $code)" }
             $summary.Add(("{0,-16} {1,-8} {2,-26} exit={3} {4}" -f $tfm, $rid, $p, $code, $line.Trim()))

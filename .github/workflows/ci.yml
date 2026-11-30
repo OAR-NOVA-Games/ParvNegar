@@ -80,6 +80,8 @@ jobs:
           $dir = "C:\Program Files (x86)\dotnet"
           & "$env:RUNNER_TEMP\dotnet-install.ps1" -Channel 10.0 -Runtime dotnet -Architecture x86 -InstallDir $dir
           & "$env:RUNNER_TEMP\dotnet-install.ps1" -Channel 10.0 -Runtime windowsdesktop -Architecture x86 -InstallDir $dir
+          # setup-dotnet sets DOTNET_ROOT to the x64 install; x86 apphosts and testhosts must resolve the x86 runtime.
+          Add-Content -Path $env:GITHUB_ENV -Value "DOTNET_ROOT_X86=$dir" -Encoding ascii
       - name: Build (locked restore, 4 combinations)
         shell: powershell
         run: ./build.ps1 -LockedRestore
