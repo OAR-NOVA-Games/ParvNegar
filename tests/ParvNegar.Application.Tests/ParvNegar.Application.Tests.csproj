@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="..\..\src\ParvNegar.Application\ParvNegar.Application.csproj" />
+    <!-- Child process for crash-safety and cross-process guard tests: built for the same framework and architecture. -->
+    <ProjectReference Include="..\ParvNegar.FaultHost\ParvNegar.FaultHost.csproj" />
   </ItemGroup>
 </Project>

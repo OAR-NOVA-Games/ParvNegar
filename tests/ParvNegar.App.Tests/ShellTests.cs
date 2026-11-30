@@ -260,9 +260,137 @@ namespace ParvNegar.App.Tests
                 var authUsers = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.AuthenticatedUserSid, null);
                 Assert.DoesNotContain(rules, r => r.IdentityReference.Equals(users) || r.IdentityReference.Equals(everyone) || r.IdentityReference.Equals(authUsers));
                 Assert.Contains(rules, r => r.IdentityReference.Equals(new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.LocalSystemSid, null)));
-                Assert.False(ParvNegar.App.Services.DataFolderAcl.EnsureCreated(root, out _)); // existing folders are never changed
+                Assert.False(ParvNegar.App.Services.DataFolderAcl.EnsureCreated(root, out _)); // existing folders go through Prepare
+                Assert.True(ParvNegar.App.Services.DataFolderAcl.Inspect(root).IsSecure);
+                Assert.Equal(ParvNegar.App.Services.AclOutcome.Secure, ParvNegar.App.Services.DataFolderAcl.Prepare(root, out _));
                 System.IO.File.WriteAllText(System.IO.Path.Combine(root, "probe.txt"), "x"); // the creating account keeps access
             }
+        }
+
+        [Fact]
+        public void Existing_root_with_inheritance_and_broad_access_is_detected_and_narrowed_keeping_data_and_named_entries()
+        {
+            using (var dir = new TempDir("acl-existing"))
+            {
+                var root = System.IO.Path.Combine(dir.Path, "data-root");
+                System.IO.Directory.CreateDirectory(root);
+                System.IO.File.WriteAllText(System.IO.Path.Combine(root, "data.bin"), "synthetic");
+                var info = new System.IO.DirectoryInfo(root);
+                var sec = info.GetAccessControl();
+                var users = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.BuiltinUsersSid, null);
+                var named = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.NetworkServiceSid, null); // stands in for an administrator-approved account
+                var inherit = System.Security.AccessControl.InheritanceFlags.ContainerInherit | System.Security.AccessControl.InheritanceFlags.ObjectInherit;
+                sec.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(users, System.Security.AccessControl.FileSystemRights.ReadAndExecute, inherit, System.Security.AccessControl.PropagationFlags.None, System.Security.AccessControl.AccessControlType.Allow));
+                sec.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(named, System.Security.AccessControl.FileSystemRights.Modify, inherit, System.Security.AccessControl.PropagationFlags.None, System.Security.AccessControl.AccessControlType.Allow));
+                info.SetAccessControl(sec);
+
+                var before = ParvNegar.App.Services.DataFolderAcl.Inspect(root);
+                Assert.False(before.IsSecure);
+                Assert.True(before.InheritsFromParent);
+                Assert.Contains(users.Value, before.BroadAccess);
+
+                Assert.Equal(ParvNegar.App.Services.AclOutcome.Repaired, ParvNegar.App.Services.DataFolderAcl.Prepare(root, out var after));
+                Assert.True(after.IsSecure, after.ToString());
+                var rules = new System.IO.DirectoryInfo(root).GetAccessControl().GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Cast<System.Security.AccessControl.FileSystemAccessRule>().ToList();
+                Assert.DoesNotContain(rules, r => r.IdentityReference.Equals(users));
+                Assert.Contains(rules, r => r.IdentityReference.Equals(named)); // explicit named entries set by an administrator are kept
+                Assert.Equal("synthetic", System.IO.File.ReadAllText(System.IO.Path.Combine(root, "data.bin"))); // data preserved
+                // The file inside no longer inherits the broad entry.
+                var fileRules = new System.IO.FileInfo(System.IO.Path.Combine(root, "data.bin")).GetAccessControl().GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Cast<System.Security.AccessControl.FileSystemAccessRule>();
+                Assert.DoesNotContain(fileRules, r => r.IdentityReference.Equals(users));
+            }
+        }
+
+        // Synthetic stand-in for the local "ParvNegar Users" group: the tests never create Windows groups or change memberships.
+        private static readonly System.Security.Principal.SecurityIdentifier SyntheticUsersGroup =
+            new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.BuiltinBackupOperatorsSid, null);
+
+        private static System.Collections.Generic.List<System.Security.AccessControl.FileSystemAccessRule> RulesOf(string root)
+            => new System.IO.DirectoryInfo(root).GetAccessControl().GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Cast<System.Security.AccessControl.FileSystemAccessRule>().ToList();
+
+        [Fact]
+        public void New_root_grants_the_ParvNegar_Users_group_modify_only_and_no_broad_group()
+        {
+            using (var dir = new TempDir("acl-group"))
+            {
+                var root = System.IO.Path.Combine(dir.Path, "data-root");
+                Assert.Equal(ParvNegar.App.Services.AclOutcome.Created, ParvNegar.App.Services.DataFolderAcl.Prepare(root, SyntheticUsersGroup, out var report));
+                Assert.True(report.IsSecure, report.ToString());
+                var group = RulesOf(root).Where(r => r.IdentityReference.Equals(SyntheticUsersGroup)).ToList();
+                Assert.Single(group);
+                Assert.Equal(System.Security.AccessControl.AccessControlType.Allow, group[0].AccessControlType);
+                Assert.Equal(System.Security.AccessControl.FileSystemRights.Modify | System.Security.AccessControl.FileSystemRights.Synchronize, group[0].FileSystemRights);
+                Assert.Equal(0, (int)(group[0].FileSystemRights & (System.Security.AccessControl.FileSystemRights.ChangePermissions | System.Security.AccessControl.FileSystemRights.TakeOwnership)));
+                Assert.Equal(System.Security.AccessControl.InheritanceFlags.ContainerInherit | System.Security.AccessControl.InheritanceFlags.ObjectInherit, group[0].InheritanceFlags);
+                var users = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.BuiltinUsersSid, null);
+                var everyone = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.WorldSid, null);
+                Assert.DoesNotContain(RulesOf(root), r => r.IdentityReference.Equals(users) || r.IdentityReference.Equals(everyone));
+            }
+        }
+
+        [Fact]
+        public void Existing_root_without_the_group_entry_gets_it_and_nothing_broader()
+        {
+            using (var dir = new TempDir("acl-group-existing"))
+            {
+                var root = System.IO.Path.Combine(dir.Path, "data-root");
+                Assert.True(ParvNegar.App.Services.DataFolderAcl.EnsureCreated(root, null, out var detail), detail); // created before the group existed
+                Assert.True(ParvNegar.App.Services.DataFolderAcl.Inspect(root, SyntheticUsersGroup).UsersGroupMissing);
+                Assert.Equal(ParvNegar.App.Services.AclOutcome.Repaired, ParvNegar.App.Services.DataFolderAcl.Prepare(root, SyntheticUsersGroup, out var after));
+                Assert.True(after.IsSecure, after.ToString());
+                Assert.Contains(RulesOf(root), r => r.IdentityReference.Equals(SyntheticUsersGroup));
+                Assert.Empty(after.BroadAccess);
+                Assert.Equal(ParvNegar.App.Services.AclOutcome.Secure, ParvNegar.App.Services.DataFolderAcl.Prepare(root, SyntheticUsersGroup, out _));
+            }
+        }
+
+        [Fact]
+        public void ACL_narrowing_waits_for_the_data_root_lock_and_leaves_the_folder_unchanged_while_it_is_held()
+        {
+            using (var dir = new TempDir("acl-locked"))
+            {
+                var root = System.IO.Path.Combine(dir.Path, "data-root");
+                System.IO.Directory.CreateDirectory(root); // inherits from the temp folder: needs narrowing
+                using (ParvNegar.Application.Security.DataRootGuard.Acquire(root))
+                {
+                    var before = new System.IO.DirectoryInfo(root).GetAccessControl().GetSecurityDescriptorSddlForm(System.Security.AccessControl.AccessControlSections.Access);
+                    Assert.False(ParvNegar.App.Services.DataFolderAcl.Inspect(root, null).IsSecure);
+                    Assert.Equal(ParvNegar.App.Services.AclOutcome.InUse, ParvNegar.App.Services.DataFolderAcl.Prepare(root, null, out _));
+                    Assert.Equal(before, new System.IO.DirectoryInfo(root).GetAccessControl().GetSecurityDescriptorSddlForm(System.Security.AccessControl.AccessControlSections.Access));
+                }
+                Assert.Equal(ParvNegar.App.Services.AclOutcome.Repaired, ParvNegar.App.Services.DataFolderAcl.Prepare(root, null, out var report));
+                Assert.True(report.IsSecure, report.ToString());
+            }
+        }
+
+        [Fact]
+        public void A_junction_data_root_is_reported_unsafe_and_left_unchanged()
+        {
+            using (var dir = new TempDir("acl-junction"))
+            {
+                var target = System.IO.Path.Combine(dir.Path, "target");
+                var link = System.IO.Path.Combine(dir.Path, "link");
+                System.IO.Directory.CreateDirectory(target);
+                var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c mklink /J \"" + link + "\" \"" + target + "\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+                using (var p = System.Diagnostics.Process.Start(psi)) { p.StandardOutput.ReadToEnd(); p.WaitForExit(); Assert.Equal(0, p.ExitCode); }
+                var targetAclBefore = new System.IO.DirectoryInfo(target).GetAccessControl().GetSecurityDescriptorSddlForm(System.Security.AccessControl.AccessControlSections.Access);
+                Assert.Equal(ParvNegar.App.Services.AclOutcome.Unsafe, ParvNegar.App.Services.DataFolderAcl.Prepare(link, out var report));
+                Assert.True(report.IsReparsePoint);
+                Assert.False(ParvNegar.App.Services.DataFolderAcl.Narrow(link));
+                Assert.Equal(targetAclBefore, new System.IO.DirectoryInfo(target).GetAccessControl().GetSecurityDescriptorSddlForm(System.Security.AccessControl.AccessControlSections.Access));
+                System.IO.Directory.Delete(link);
+            }
+        }
+
+        [Fact]
+        public void Recovery_key_is_shown_in_whole_groups_and_evidence_mode_never_shows_a_key()
+        {
+            var code = "AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFFFF-GGGGG-HHHHH-IIIII-JJJJJ-KKKKK";
+            var text = ParvNegar.App.ViewModels.RecoveryKeyPageViewModel.FormatCode(code);
+            Assert.Equal(new[] { "AAAAA-BBBBB-CCCCC-DDDDD", "EEEEE-FFFFF-GGGGG-HHHHH", "IIIII-JJJJJ-KKKKK" }, text.Split('\n'));
+            Assert.Equal(code.Replace("-", ""), text.Replace("-", "").Replace("\n", ""));
+            Assert.DoesNotContain("AAAAA", ParvNegar.App.ViewModels.RecoveryKeyPageViewModel.EvidenceSample);
+            Assert.Contains("SYNTHETIC", ParvNegar.App.ViewModels.RecoveryKeyPageViewModel.EvidenceSample);
         }
 
         [Fact]

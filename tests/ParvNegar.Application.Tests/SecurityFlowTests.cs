@@ -42,8 +42,8 @@ namespace ParvNegar.Application.Tests
                 Assert.True(r.Ok);
                 Assert.Equal(AppState.RecoveryKeyConfirmationRequired, h.Sm.State);
                 Assert.Throws<UnauthorizedOperationException>(() => h.Sm.ListAccounts(h.Sm.Token)); // nothing protected before confirmation
-                Assert.False(h.Sm.ConfirmRecoveryKeySaved("WRONG", r.RecoveryKeyCode));
-                Assert.True(h.Sm.ConfirmRecoveryKeySaved(r.RecoveryKeyCode.Split('-').Last().ToLowerInvariant(), r.RecoveryKeyCode));
+                Assert.False(h.Sm.ConfirmRecoveryKeySaved("WRONG"));
+                Assert.True(h.Sm.ConfirmRecoveryKeySaved(r.RecoveryKeyCode.Split('-').Last().ToLowerInvariant()));
                 Assert.Equal(AppState.Authenticated, h.Sm.State);
                 Assert.True(h.Paths.IsInitialized);
                 Assert.False(File.Exists(h.Paths.PendingRequestFile));
@@ -122,13 +122,12 @@ namespace ParvNegar.Application.Tests
             using (var h = new Harness())
             {
                 h.License();
-                var second = h.NewManager();
+                // The exclusive data-root guard refuses a second manager outright (cross-process cases: DataRootGuardTests).
+                Assert.Throws<DataRootInUseException>(() => h.NewManager());
                 var prov = h.Issuer.Provisioning(h.LicenseFile, Harness.Owner, out var code);
                 Assert.True(h.Sm.LoadProvisioning(prov).Ok);
-                Assert.True(second.LoadProvisioning(prov).Ok);
                 Assert.True(h.Sm.CompleteSetup(code, Harness.OwnerPassword).Ok);
-                Assert.Equal(AuthResult.AlreadyInitialized, second.CompleteSetup(code, Harness.OwnerPassword).Result);
-                second.Dispose();
+                Assert.Equal(AuthResult.AlreadyInitialized, h.Sm.LoadProvisioning(prov).Result);
             }
         }
 
@@ -360,7 +359,7 @@ namespace ParvNegar.Application.Tests
             using (var h = new Harness().Setup())
             {
                 var ownerId = h.Sm.CurrentAccount.Id;
-                var me = SignInDelegate(h, Permissions.StudentView, Permissions.BackupCreate);
+                var me = SignInDelegate(h, Permissions.StudentView, Permissions.ExportPdf);
                 var token = h.Sm.Token;
                 Assert.Throws<UnauthorizedOperationException>(() => h.Sm.ListAccounts(token));
                 Assert.Throws<UnauthorizedOperationException>(() => h.Sm.SetPermissions(token, me, Permissions.Grantable));
@@ -419,8 +418,10 @@ namespace ParvNegar.Application.Tests
                 Assert.Throws<LastOwnerException>(() => h.Sm.SetAccountStatus(h.Sm.Token, me, AccountStatus.Deleted));
                 Assert.Throws<LastOwnerException>(() => h.Sm.SetRole(h.Sm.Token, me, AccountRole.Delegate));
                 var second = h.AddDelegate("second.owner", DelegatePw);
-                h.Sm.SetRole(h.Sm.Token, second, AccountRole.Owner);
-                h.Sm.SetAccountStatus(h.Sm.Token, second, AccountStatus.Disabled); // allowed: another active owner remains
+                Assert.Throws<OwnershipTransferRequiredException>(() => h.Sm.SetRole(h.Sm.Token, second, AccountRole.Owner)); // single Owner
+                // A legacy second Owner (old unrestricted promotion) may still be disabled: another active owner remains.
+                h.Sm.Run(h.Sm.Token, null, (c, t, a) => { var cmd = c.CreateCommand(); cmd.Transaction = t; cmd.CommandText = "UPDATE account SET role=1 WHERE id='" + second.ToString("D") + "';"; cmd.ExecuteNonQuery(); return 0; });
+                h.Sm.SetAccountStatus(h.Sm.Token, second, AccountStatus.Disabled);
                 Assert.Throws<LastOwnerException>(() => h.Sm.SetRole(h.Sm.Token, me, AccountRole.Delegate));
             }
         }
@@ -481,7 +482,7 @@ namespace ParvNegar.Application.Tests
                 Assert.True(r.Ok);
                 Assert.NotEqual(h.RecoveryCode, r.RecoveryKeyCode);
                 Assert.Equal(AppState.RecoveryKeyConfirmationRequired, h.Sm.State);
-                Assert.True(h.Sm.ConfirmRecoveryKeySaved(r.RecoveryKeyCode.Split('-').Last(), r.RecoveryKeyCode));
+                Assert.True(h.Sm.ConfirmRecoveryKeySaved(r.RecoveryKeyCode.Split('-').Last()));
                 h.Sm.Lock(LockReason.Logout);
                 Assert.Equal(AuthResult.InvalidCredentials, h.Sm.Login(Harness.Owner, Harness.OwnerPassword).Result);
                 Assert.Equal(AuthResult.Success, h.Sm.Login(Harness.Owner, NewOwnerPw).Result);
@@ -526,7 +527,7 @@ namespace ParvNegar.Application.Tests
                 h.Clock.Advance(TimeSpan.FromSeconds(LoginThrottle.MaxDelaySeconds + 1));
                 var r = h.Sm.RecoverOwner(Harness.Owner, h.RecoveryCode, NewOwnerPw);
                 Assert.Equal(AuthResult.Success, r.Result);
-                Assert.True(h.Sm.ConfirmRecoveryKeySaved(r.RecoveryKeyCode.Split('-').Last(), r.RecoveryKeyCode));
+                Assert.True(h.Sm.ConfirmRecoveryKeySaved(r.RecoveryKeyCode.Split('-').Last()));
                 var accounts = h.Sm.ListAccounts(h.Sm.Token);
                 var d = accounts.Single(a => a.Id == deputy);
                 Assert.False(d.HasPassword);
@@ -549,7 +550,7 @@ namespace ParvNegar.Application.Tests
                 var r = h.Sm.RotateRecoveryKey(h.Sm.Token);
                 Assert.True(r.Ok);
                 Assert.Equal(AppState.RecoveryKeyConfirmationRequired, h.Sm.State);
-                Assert.True(h.Sm.ConfirmRecoveryKeySaved(r.RecoveryKeyCode.Split('-').Last(), r.RecoveryKeyCode));
+                Assert.True(h.Sm.ConfirmRecoveryKeySaved(r.RecoveryKeyCode.Split('-').Last()));
                 h.Sm.Lock(LockReason.Logout);
                 Assert.Equal(AuthResult.InvalidCredentials, h.Sm.RecoverOwner(Harness.Owner, h.RecoveryCode, NewOwnerPw).Result);
                 h.Clock.Advance(TimeSpan.FromMinutes(20));

@@ -47,6 +47,7 @@ namespace ParvNegar.Application.Tests
     {
         private readonly ECPrivateKeyParameters _key;
         public readonly TrustStore Trust;
+        public readonly byte[] Spki;
         public const string Kid = "pn-test-app";
 
         public TestIssuer()
@@ -55,14 +56,15 @@ namespace ParvNegar.Application.Tests
             gen.Init(new ECKeyGenerationParameters(EcdsaP256.Domain, new SecureRandom()));
             var pair = gen.GenerateKeyPair();
             _key = (ECPrivateKeyParameters)pair.Private;
-            Trust = new TrustStore(TrustEnvironment.Test, new[] { new TrustedKey(Kid, SubjectPublicKeyInfoFactory.CreateSubjectPublicKeyInfo(pair.Public).GetDerEncoded(), TrustEnvironment.Test, TrustStatus.Active) });
+            Spki = SubjectPublicKeyInfoFactory.CreateSubjectPublicKeyInfo(pair.Public).GetDerEncoded();
+            Trust = new TrustStore(TrustEnvironment.Test, new[] { new TrustedKey(Kid, Spki, TrustEnvironment.Test, TrustStatus.Active) });
         }
 
-        public byte[] License(ActivationRequest r, Guid? licenseId = null)
+        public byte[] License(ActivationRequest r, Guid? licenseId = null, long revision = 1)
         {
             var c = new LicenseClaims
             {
-                Kid = Kid, IssuedUtc = new DateTime(2026, 11, 27, 8, 0, 0, DateTimeKind.Utc), LicenseId = (licenseId ?? Guid.NewGuid()).ToString("D"), LicenseRevision = 1,
+                Kid = Kid, IssuedUtc = new DateTime(2026, 11, 27, 8, 0, 0, DateTimeKind.Utc), LicenseId = (licenseId ?? Guid.NewGuid()).ToString("D"), LicenseRevision = revision,
                 CustomerRef = "school-0001", RequestId = r.RequestId, Editions = new[] { "legacy", "modern" }, Architectures = new[] { "x64", "x86" }, Device = r.Claims,
             };
             return Sign(ProductLicensing.LicenseDomain, StrictJson.Canonical(c.ToJson()));
@@ -135,7 +137,7 @@ namespace ParvNegar.Application.Tests
             var r = Sm.CompleteSetup(code, OwnerPassword);
             Assert.Equal(AuthResult.Success, r.Result);
             RecoveryCode = r.RecoveryKeyCode;
-            if (confirmRecovery) Assert.True(Sm.ConfirmRecoveryKeySaved(RecoveryCode.Split('-').Last(), RecoveryCode));
+            if (confirmRecovery) Assert.True(Sm.ConfirmRecoveryKeySaved(RecoveryCode.Split('-').Last()));
             return this;
         }
 
@@ -148,7 +150,9 @@ namespace ParvNegar.Application.Tests
 
         /// <summary>Every file under the installation root, as bytes (for secret-leak scans).</summary>
         public IEnumerable<(string path, byte[] bytes)> AllFiles()
-            => Directory.EnumerateFiles(Paths.Root, "*", SearchOption.AllDirectories).Select(f => (f, File.ReadAllBytes(f)));
+            => Directory.EnumerateFiles(Paths.Root, "*", SearchOption.AllDirectories)
+                .Where(f => !string.Equals(Path.GetFileName(f), DataRootGuard.LockFileName, StringComparison.Ordinal)) // held open; always empty
+                .Select(f => (f, File.ReadAllBytes(f)));
 
         public void Dispose() { Sm.Dispose(); Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Dir.Dispose(); }
     }

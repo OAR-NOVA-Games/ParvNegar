@@ -148,5 +148,49 @@ namespace ParvNegar.Security.Tests
             Assert.Equal(PasswordProblem.InvalidCharacters, PasswordPolicy.Check("valid start \ud800 and more text", null, out _));
             Assert.True(PasswordPolicy.BlocklistCount > 100);
         }
+
+        [Theory]
+        [InlineData("Parvnegar1403Parvnegar!")]              // product stem repeated with a year
+        [InlineData("password password 2026 !!")]            // stem repeated with separators and digits
+        [InlineData("P@ssw0rd20262026")]                     // substitutions
+        [InlineData("مدرسه۱۴۰۳مدرسه۱۴۰۳")]                   // Persian stem with Persian digits
+        [InlineData("رمز عبور ۱۴۰۳۱۴۰۳۱۴۰۳")]                 // Persian "password" with a year
+        [InlineData("دانش‌آموز ۱۲۳۴۵۶۷۸۹")]                   // ZWNJ ignored by the comparison
+        [InlineData("حشسسصخقی۱۴۰۳۱۴۰۳")]                     // "password" typed with the Persian layout
+        [InlineData("lnvsi1403lnvsi1403")]                   // Persian "school" typed on Latin keys
+        [InlineData("benamekhoda123456")]                    // Finglish phrase
+        [InlineData("ramze obour madrese")]                  // Finglish phrase with spaces
+        [InlineData("tehran 1380 tehran 1380")]              // city stem repeated
+        public void Versioned_blocklist_refuses_predictable_words_with_digits_layouts_and_scripts(string pw)
+            => Assert.Equal(PasswordProblem.Common, PasswordPolicy.Check(pw, null, out _));
+
+        [Theory]
+        [InlineData("۱۲۳۴۵۶۷۸۹۰۱۲۳۴۵۶")]                     // Persian digit run with wrap-around
+        [InlineData("١٢٣٤٥٦٧٨٩٠١٢٣٤٥٦")]                     // Arabic-Indic digit run
+        public void Digit_runs_in_any_script_are_refused(string pw)
+            => Assert.Equal(PasswordProblem.Repetitive, PasswordPolicy.Check(pw, null, out _));
+
+        [Fact]
+        public void Persian_keyboard_row_walk_is_refused()
+        {
+            Assert.Equal(PasswordProblem.Repetitive, PasswordPolicy.Check("ضصثقفغعهخحجچشسیبل", null, out _));
+            Assert.Equal(PasswordProblem.Repetitive, PasswordPolicy.Check("لبیسشچجحخهعغفقث", null, out _));
+        }
+
+        [Theory]
+        [InlineData("کتابخانه مدرسه ما همیشه شلوغ است")]
+        [InlineData("delegate chosen password 1405")]
+        [InlineData("my parvnegar notebook sits by the window")]
+        [InlineData("علی و سارا هر روز به کتابخانه می‌روند")]
+        public void Passphrases_that_only_contain_a_listed_word_are_still_accepted(string pw)
+            => Assert.Equal(PasswordProblem.None, PasswordPolicy.Check(pw, null, out _));
+
+        [Fact]
+        public void Blocklist_is_versioned_and_has_stems()
+        {
+            Assert.Equal(PasswordPolicy.BlocklistVersion, PasswordPolicy.LoadedBlocklistVersion);
+            Assert.Equal(2, PasswordPolicy.BlocklistVersion);
+            Assert.True(PasswordPolicy.BlocklistStemCount >= 100);
+        }
     }
 }
