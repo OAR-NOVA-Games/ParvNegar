@@ -10,6 +10,11 @@
     -Account (optional)       Modify  (only for an account the administrator names explicitly)
   Inheritance from %ProgramData% is removed. Everyone, Users, Authenticated Users, Interactive, Guests and
   Anonymous are removed. Grants use security identifiers, so localized Windows group names do not matter.
+  Production ownership model (review closure 2026-12-01): the Administrators group becomes the owner of the
+  folder and everything in it, so no standard account keeps the implicit right to change permissions. A
+  standard account that had Full control or permission-change rights on the folder keeps access, reduced to
+  Modify; each one is reported. No entry is removed silently: explicit entries on subfolders are reported, and
+  are reset to the inherited policy only with -ResetSubfolders.
   A junction or symbolic link is refused. The folder is not changed while ParvNegar is running
   (the data-root lock file parvnegar.lock is held).
 
@@ -20,6 +25,8 @@
   Create the local group "ParvNegar Users" when it does not exist.
 .PARAMETER AddMember
   Windows accounts to add to the group (for example "SCHOOL-PC\Secretary"). Existing members are kept.
+.PARAMETER ResetSubfolders
+  Replace explicit entries on subfolders and files with the inherited policy (icacls /reset). Reported first.
 .PARAMETER WhatIf
   Report what would change; change nothing.
 
@@ -32,6 +39,7 @@ param(
     [switch]$CreateGroup,
     [string[]]$AddMember = @(),
     [string[]]$Account = @(),
+    [switch]$ResetSubfolders,
     [switch]$WhatIf
 )
 $ErrorActionPreference = "Stop"
@@ -87,8 +95,27 @@ try {
     }
     $broad = @("*S-1-1-0", "*S-1-5-32-545", "*S-1-5-11", "*S-1-5-4", "*S-1-5-32-546", "*S-1-5-7")
 
+    # Standard accounts with Full control, permission-change or ownership rights on the root (for example the
+    # account that created the folder): they keep access, reduced to Modify.
+    $excessive = [int]([Security.AccessControl.FileSystemRights]::ChangePermissions -bor [Security.AccessControl.FileSystemRights]::TakeOwnership) -bor 0x10000000
+    $keepFull = @("S-1-5-18", "S-1-5-32-544")
+    $downgrade = @()
+    foreach ($rule in (Get-Acl -LiteralPath $Root).GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier])) {
+        $sid = $rule.IdentityReference.Value
+        if ($rule.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow -or $keepFull -contains $sid) { continue }
+        if (([int]$rule.FileSystemRights -band $excessive) -ne 0 -and $downgrade -notcontains $sid) { $downgrade += $sid }
+    }
+    # Explicit entries below the root (reported; reset only with -ResetSubfolders).
+    $explicitBelow = @(Get-ChildItem -LiteralPath $Root -Recurse -Force -ErrorAction SilentlyContinue |
+        Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |
+        Where-Object { @((Get-Acl -LiteralPath $_.FullName).GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier])).Count -gt 0 } |
+        ForEach-Object { $_.FullName })
+
+    foreach ($sid in $downgrade) { Write-Host "Reduced to Modify (had permission-change rights): $sid" }
+    foreach ($p in $explicitBelow) { Write-Host "Explicit entries below the root: $p" }
     if ($WhatIf) {
-        Write-Host "WhatIf: would remove inheritance, grant $($grants -join ' '), remove $($broad -join ' ')."
+        Write-Host "WhatIf: would remove inheritance, grant $($grants -join ' '), remove $($broad -join ' '), set the owner to Administrators (whole tree)."
+        if ($ResetSubfolders) { Write-Host "WhatIf: would reset explicit entries below the root." }
         & icacls $Root
         exit 0
     }
@@ -98,6 +125,16 @@ try {
     if ($LASTEXITCODE -ne 0) { Write-Host "icacls /grant failed. Check: icacls `"$Root`""; exit 1 }
     & icacls $Root /remove:g @broad | Out-Null
     if ($LASTEXITCODE -ne 0) { Write-Host "icacls /remove failed. Check: icacls `"$Root`""; exit 1 }
+    foreach ($sid in $downgrade) {
+        & icacls $Root /grant:r "*${sid}:(OI)(CI)M" | Out-Null
+        if ($LASTEXITCODE -ne 0) { Write-Host "icacls could not reduce $sid to Modify. Check: icacls `"$Root`""; exit 1 }
+    }
+    & icacls $Root /setowner "*S-1-5-32-544" /T /C /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) { Write-Host "icacls /setowner failed for some items. Check: icacls `"$Root`""; exit 1 }
+    if ($ResetSubfolders -and $explicitBelow.Count -gt 0) {
+        & icacls (Join-Path $Root "*") /reset /T /C /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) { Write-Host "icacls /reset failed for some items. Check: icacls `"$Root`""; exit 1 }
+    }
     & icacls $Root
     Write-Host "DATA_FOLDER_ACL_OK"
 }

@@ -70,6 +70,11 @@ namespace ParvNegar.Application.Security
 
                 if (session == null)
                 {
+                    if (failure == AuthResult.OwnerInvariantViolation)
+                    {
+                        _journal.Append(AuditKinds.LoginFailure, key.Substring(2, 12), "owner-invariant");
+                        return AuthOutcome.Of(AuthResult.OwnerInvariantViolation);
+                    }
                     if (failure != AuthResult.AccountDisabled) _throttle.RecordFailure(key);
                     if (failure == AuthResult.LicenseInvalid)
                     {
@@ -129,7 +134,17 @@ namespace ParvNegar.Application.Security
                 {
                     new AuditLog(c, lmk.AuditKey(), _clock).Append(AuditKinds.SecurityFailure, null, acc.Id.ToString("D"), "license-entitlement", "installed license is not this installation's entitlement");
                     c.Dispose(); lmk.Dispose();
+                    lock (_gate) RestoreLicenseAnchorFromDatabase(installId, info.LicenseId);
                     return AuthResult.LicenseInvalid;
+                }
+                // Single Owner invariant (O-MULTIOWNER): an installation with zero or several active Owners is
+                // inconsistent. Nobody signs in; no Owner is chosen, demoted or deleted automatically.
+                var activeOwners = AccountStore.ActiveOwnerCount(c, null);
+                if (activeOwners != 1)
+                {
+                    new AuditLog(c, lmk.AuditKey(), _clock).Append(AuditKinds.SecurityFailure, null, acc.Id.ToString("D"), "owner-invariant", "active owners: " + activeOwners);
+                    c.Dispose(); lmk.Dispose();
+                    return AuthResult.OwnerInvariantViolation;
                 }
                 if (acc.Status == AccountStatus.Disabled)
                 {

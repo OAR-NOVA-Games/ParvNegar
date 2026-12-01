@@ -21,13 +21,21 @@ namespace ParvNegar.App.Services
         public bool CurrentUserHasAccess;
         /// <summary>The local "ParvNegar Users" group exists on this PC but the root has no Modify entry for it.</summary>
         public bool UsersGroupMissing;
+        /// <summary>Owner of the root (SID string).</summary>
+        public string OwnerSid;
+        /// <summary>The root is owned by a standard Windows account other than the current one (it could re-grant access).</summary>
+        public bool UnapprovedOwner;
+        /// <summary>Allow entries outside the policy (root or a subfolder) as "path|sid|rights". Never removed automatically.</summary>
+        public List<string> UnapprovedAccess = new List<string>();
         public string Error;
 
-        public bool IsSecure => Exists && Error == null && !IsReparsePoint && !InheritsFromParent && BroadAccess.Count == 0 && CurrentUserHasAccess && !UsersGroupMissing;
+        public bool IsSecure => Exists && Error == null && !IsReparsePoint && !InheritsFromParent && BroadAccess.Count == 0 && CurrentUserHasAccess && !UsersGroupMissing
+                                && !UnapprovedOwner && UnapprovedAccess.Count == 0;
 
         public override string ToString()
             => !Exists ? "missing" : Error != null ? "error " + Error
-             : "reparse=" + IsReparsePoint + " inherits=" + InheritsFromParent + " broad=[" + string.Join(",", BroadAccess) + "] access=" + CurrentUserHasAccess + " groupMissing=" + UsersGroupMissing;
+             : "reparse=" + IsReparsePoint + " inherits=" + InheritsFromParent + " broad=[" + string.Join(",", BroadAccess) + "] access=" + CurrentUserHasAccess + " groupMissing=" + UsersGroupMissing
+               + " owner=" + OwnerSid + " unapprovedOwner=" + UnapprovedOwner + " unapproved=[" + string.Join(",", UnapprovedAccess) + "]";
     }
 
     /// <summary>
@@ -42,9 +50,14 @@ namespace ParvNegar.App.Services
     ///   SYSTEM: Full control · Administrators: Full control ·
     ///   local group "ParvNegar Users" (when an administrator created it): Modify, the minimum ParvNegar needs
     ///     (read, write, create, rename and delete files; no permission or ownership change) ·
-    ///   the Windows account that created the folder: Full control (it owns the folder) ·
-    ///   any explicit entry an administrator added for a named account or group (kept as it is).
-    /// Other standard Windows accounts get no access. Group membership is an OS-level prerequisite only: it
+    ///   the Windows account that created the folder: Full control, only when it is a standard (not elevated)
+    ///   account; this bootstrap owner is accepted only while it is the account running ParvNegar ·
+    ///   named entries: accepted only on an administrator-owned root (owner SYSTEM or Administrators), and only
+    ///   without permission-change, ownership or generic-all rights.
+    /// Other standard Windows accounts get no access. Production model: an administrator (installer in Phase 7,
+    /// or tools/admin/Repair-DataFolderAcl.ps1) owns the root; members of "ParvNegar Users" get Modify only.
+    /// An unapproved owner or allow entry (root or any subfolder) makes the root insecure: ParvNegar stops and
+    /// never removes the entry itself, because it cannot tell a mistake from an administrator's intent. Group membership is an OS-level prerequisite only: it
     /// never replaces ParvNegar sign-in, and the LMK stays protected by password + DPAPI LocalMachine device secret.
     /// The group is identified by its SID after one name lookup on the local machine; the application never
     /// creates the group and never changes group membership (tools/admin/Repair-DataFolderAcl.ps1 does, elevated).
@@ -104,6 +117,8 @@ namespace ParvNegar.App.Services
             if (report.IsSecure) return AclOutcome.Secure;
             if (report.Error == nameof(UnauthorizedAccessException)) return AclOutcome.Inaccessible;
             if (report.Error != null) return AclOutcome.Insecure;
+            // An unapproved owner or named entry needs an administrator decision: leave the folder unchanged.
+            if (report.UnapprovedOwner || report.UnapprovedAccess.Count > 0) return AclOutcome.Insecure;
             if (!report.CurrentUserHasAccess && report.BroadAccess.Count == 0 && !report.InheritsFromParent) return AclOutcome.Inaccessible;
             // Narrowing is maintenance on a shared folder: only while no other ParvNegar process uses it.
             DataRootGuard guard;
@@ -148,9 +163,11 @@ namespace ParvNegar.App.Services
                 var info = new DirectoryInfo(root);
                 r.IsReparsePoint = (info.Attributes & FileAttributes.ReparsePoint) != 0;
                 if (r.IsReparsePoint) return r;
-                var sec = info.GetAccessControl(AccessControlSections.Access);
+                var sec = info.GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner);
                 var rules = sec.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToList();
                 r.InheritsFromParent = !sec.AreAccessRulesProtected;
+                var owner = sec.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+                r.OwnerSid = owner?.Value;
                 var broad = BroadSids.Select(t => new SecurityIdentifier(t, null)).ToList();
                 foreach (var rule in rules.Where(x => x.AccessControlType == AccessControlType.Allow))
                 {
@@ -176,6 +193,10 @@ namespace ParvNegar.App.Services
                         if (rule.AccessControlType == AccessControlType.Allow) allow |= rule.FileSystemRights; else deny |= rule.FileSystemRights;
                     }
                     r.CurrentUserHasAccess = (allow & Required) == Required && (deny & Required) == 0;
+                    r.UnapprovedOwner = !IsApprovedOwner(owner, me.User);
+                    // Inherited entries are covered by InheritsFromParent and removed by narrowing.
+                    foreach (var u in UnapprovedEntries(rules.Where(x => !x.IsInherited), owner, usersGroup)) r.UnapprovedAccess.Add(".|" + u);
+                    ScanSubfolders(info, info.FullName.Length, owner, usersGroup, r);
                 }
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException || ex is IOException || ex is InvalidOperationException || ex is PrivilegeNotHeldException)
@@ -184,6 +205,63 @@ namespace ParvNegar.App.Services
             }
             return r;
         }
+
+        // Rights that let a non-administrator change who has access: WRITE_DAC, WRITE_OWNER, GENERIC_ALL.
+        private const FileSystemRights Excessive = FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership | (FileSystemRights)0x10000000;
+        private static readonly SecurityIdentifier SystemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+        private static readonly SecurityIdentifier AdminsSid = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+
+        /// <summary>SYSTEM or Administrators own the root (production model), or the account running ParvNegar does (bootstrap).</summary>
+        internal static bool IsApprovedOwner(SecurityIdentifier owner, SecurityIdentifier currentUser)
+            => owner != null && (owner.Equals(SystemSid) || owner.Equals(AdminsSid) || owner.Equals(currentUser));
+
+        /// <summary>
+        /// Allow entries outside the policy, as "sid|rights". Broad SIDs are reported separately (BroadAccess).
+        /// Approved: SYSTEM and Administrators; the "ParvNegar Users" group and CREATOR OWNER without excessive
+        /// rights; the bootstrap owner on a root it owns; on an administrator-owned root, named entries without
+        /// excessive rights (only an administrator can have added them).
+        /// </summary>
+        internal static List<string> UnapprovedEntries(IEnumerable<FileSystemAccessRule> rules, SecurityIdentifier owner, SecurityIdentifier usersGroup)
+        {
+            var list = new List<string>();
+            var broad = BroadSids.Select(t => new SecurityIdentifier(t, null)).ToList();
+            bool adminOwned = owner != null && (owner.Equals(SystemSid) || owner.Equals(AdminsSid));
+            foreach (var rule in rules.Where(x => x.AccessControlType == AccessControlType.Allow))
+            {
+                var sid = (SecurityIdentifier)rule.IdentityReference;
+                if (broad.Contains(sid) || sid.Equals(SystemSid) || sid.Equals(AdminsSid)) continue;
+                bool excessive = (rule.FileSystemRights & Excessive) != 0;
+                bool ok;
+                if (usersGroup != null && sid.Equals(usersGroup)) ok = !excessive;
+                else if (sid.IsWellKnown(WellKnownSidType.CreatorOwnerSid)) ok = !excessive;
+                else if (!adminOwned && owner != null && sid.Equals(owner)) ok = true;
+                else ok = adminOwned && !excessive;
+                if (!ok) list.Add(sid.Value + "|" + ((int)rule.FileSystemRights).ToString("X", System.Globalization.CultureInfo.InvariantCulture));
+            }
+            return list;
+        }
+
+        /// <summary>
+        /// Subfolders: explicit allow entries must pass the same rules, broad explicit entries are refused, and a
+        /// junction or symbolic link inside the root is refused (never followed). Files are not scanned.
+        /// </summary>
+        private static void ScanSubfolders(DirectoryInfo dir, int rootLength, SecurityIdentifier rootOwner, SecurityIdentifier usersGroup, AclReport r)
+        {
+            var broad = BroadSids.Select(t => new SecurityIdentifier(t, null)).ToList();
+            foreach (var sub in dir.GetDirectories())
+            {
+                var rel = "." + sub.FullName.Substring(rootLength);
+                if ((sub.Attributes & FileAttributes.ReparsePoint) != 0) { r.UnapprovedAccess.Add(rel + "|link"); continue; }
+                var explicitRules = sub.GetAccessControl(AccessControlSections.Access).GetAccessRules(true, false, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToList();
+                foreach (var b in explicitRules.Where(x => x.AccessControlType == AccessControlType.Allow && broad.Contains((SecurityIdentifier)x.IdentityReference)))
+                    r.UnapprovedAccess.Add(rel + "|" + b.IdentityReference.Value + "|broad");
+                foreach (var u in UnapprovedEntries(explicitRules, rootOwner, usersGroup)) r.UnapprovedAccess.Add(rel + "|" + u);
+                ScanSubfolders(sub, rootLength, rootOwner, usersGroup, r);
+            }
+        }
+
+        /// <summary>True when this process runs with the Administrators group enabled (elevated, or UAC off).</summary>
+        private static bool IsElevatedAdministrator(WindowsIdentity me) => new WindowsPrincipal(me).IsInRole(WindowsBuiltInRole.Administrator);
 
         public static bool Narrow(string root) => Narrow(root, ResolveUsersGroup());
 
@@ -219,8 +297,11 @@ namespace ParvNegar.App.Services
             var inherit = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
             sec.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
             sec.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
+            // A standard account that creates the root owns it (bootstrap) and needs an explicit entry. An elevated
+            // administrator is covered by the Administrators entry, and the root is then administrator-owned.
             using (var me = WindowsIdentity.GetCurrent())
-                sec.AddAccessRule(new FileSystemAccessRule(me.User, FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
+                if (!IsElevatedAdministrator(me))
+                    sec.AddAccessRule(new FileSystemAccessRule(me.User, FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
             if (explicitRules != null)
                 foreach (var r in explicitRules) sec.AddAccessRule(r); // named allow and deny entries set by an administrator
             if (usersGroup != null)

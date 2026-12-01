@@ -268,7 +268,7 @@ namespace ParvNegar.App.Tests
         }
 
         [Fact]
-        public void Existing_root_with_inheritance_and_broad_access_is_detected_and_narrowed_keeping_data_and_named_entries()
+        public void Existing_root_with_inheritance_and_broad_access_is_detected_and_narrowed_keeping_data()
         {
             using (var dir = new TempDir("acl-existing"))
             {
@@ -278,10 +278,8 @@ namespace ParvNegar.App.Tests
                 var info = new System.IO.DirectoryInfo(root);
                 var sec = info.GetAccessControl();
                 var users = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.BuiltinUsersSid, null);
-                var named = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.NetworkServiceSid, null); // stands in for an administrator-approved account
                 var inherit = System.Security.AccessControl.InheritanceFlags.ContainerInherit | System.Security.AccessControl.InheritanceFlags.ObjectInherit;
                 sec.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(users, System.Security.AccessControl.FileSystemRights.ReadAndExecute, inherit, System.Security.AccessControl.PropagationFlags.None, System.Security.AccessControl.AccessControlType.Allow));
-                sec.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(named, System.Security.AccessControl.FileSystemRights.Modify, inherit, System.Security.AccessControl.PropagationFlags.None, System.Security.AccessControl.AccessControlType.Allow));
                 info.SetAccessControl(sec);
 
                 var before = ParvNegar.App.Services.DataFolderAcl.Inspect(root);
@@ -293,7 +291,6 @@ namespace ParvNegar.App.Tests
                 Assert.True(after.IsSecure, after.ToString());
                 var rules = new System.IO.DirectoryInfo(root).GetAccessControl().GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Cast<System.Security.AccessControl.FileSystemAccessRule>().ToList();
                 Assert.DoesNotContain(rules, r => r.IdentityReference.Equals(users));
-                Assert.Contains(rules, r => r.IdentityReference.Equals(named)); // explicit named entries set by an administrator are kept
                 Assert.Equal("synthetic", System.IO.File.ReadAllText(System.IO.Path.Combine(root, "data.bin"))); // data preserved
                 // The file inside no longer inherits the broad entry.
                 var fileRules = new System.IO.FileInfo(System.IO.Path.Combine(root, "data.bin")).GetAccessControl().GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Cast<System.Security.AccessControl.FileSystemAccessRule>();
@@ -360,6 +357,142 @@ namespace ParvNegar.App.Tests
                 }
                 Assert.Equal(ParvNegar.App.Services.AclOutcome.Repaired, ParvNegar.App.Services.DataFolderAcl.Prepare(root, null, out var report));
                 Assert.True(report.IsSecure, report.ToString());
+            }
+        }
+
+        // ---- ownership and named entries (review closure 2026-12-01, SESSION-SECURITY.md §7)
+
+        private static System.Security.Principal.SecurityIdentifier Sid(string s) => new System.Security.Principal.SecurityIdentifier(s);
+        private static readonly System.Security.Principal.SecurityIdentifier AdminsSid = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.BuiltinAdministratorsSid, null);
+        private static readonly System.Security.Principal.SecurityIdentifier SystemSid = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.LocalSystemSid, null);
+        // Synthetic standard accounts of a fictitious machine: never resolved, never created.
+        private static readonly System.Security.Principal.SecurityIdentifier AccountA = Sid("S-1-5-21-111111111-222222222-333333333-1001");
+        private static readonly System.Security.Principal.SecurityIdentifier AccountB = Sid("S-1-5-21-111111111-222222222-333333333-1002");
+
+        private static System.Security.AccessControl.FileSystemAccessRule Allow(System.Security.Principal.SecurityIdentifier sid, System.Security.AccessControl.FileSystemRights rights)
+            => new System.Security.AccessControl.FileSystemAccessRule(sid, rights, System.Security.AccessControl.InheritanceFlags.ContainerInherit | System.Security.AccessControl.InheritanceFlags.ObjectInherit, System.Security.AccessControl.PropagationFlags.None, System.Security.AccessControl.AccessControlType.Allow);
+
+        [Fact]
+        public void Only_an_administrator_or_the_running_bootstrap_account_may_own_the_root()
+        {
+            Assert.True(ParvNegar.App.Services.DataFolderAcl.IsApprovedOwner(AdminsSid, AccountA));
+            Assert.True(ParvNegar.App.Services.DataFolderAcl.IsApprovedOwner(SystemSid, AccountA));
+            Assert.True(ParvNegar.App.Services.DataFolderAcl.IsApprovedOwner(AccountA, AccountA)); // bootstrap: the creator runs ParvNegar
+            Assert.False(ParvNegar.App.Services.DataFolderAcl.IsApprovedOwner(AccountA, AccountB)); // another standard account owns it: could re-grant access
+            Assert.False(ParvNegar.App.Services.DataFolderAcl.IsApprovedOwner(null, AccountB));
+        }
+
+        [Fact]
+        public void Named_entries_are_accepted_only_on_an_administrator_owned_root_and_never_with_permission_change_rights()
+        {
+            var full = System.Security.AccessControl.FileSystemRights.FullControl;
+            var modify = System.Security.AccessControl.FileSystemRights.Modify | System.Security.AccessControl.FileSystemRights.Synchronize;
+            var writeDac = System.Security.AccessControl.FileSystemRights.ReadAndExecute | System.Security.AccessControl.FileSystemRights.ChangePermissions;
+            var creatorOwner = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.CreatorOwnerSid, null);
+            var everyone = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.WorldSid, null);
+            System.Collections.Generic.List<string> Check(System.Security.Principal.SecurityIdentifier owner, params System.Security.AccessControl.FileSystemAccessRule[] rules)
+                => ParvNegar.App.Services.DataFolderAcl.UnapprovedEntries(rules, owner, SyntheticUsersGroup);
+
+            // Administrator-owned (production model).
+            Assert.Empty(Check(AdminsSid, Allow(SystemSid, full), Allow(AdminsSid, full), Allow(SyntheticUsersGroup, modify), Allow(AccountB, modify)));
+            Assert.Single(Check(AdminsSid, Allow(AccountB, full)));            // a standard account with Full control could re-grant access
+            Assert.Single(Check(AdminsSid, Allow(AccountB, writeDac)));
+            Assert.Single(Check(AdminsSid, Allow(SyntheticUsersGroup, full))); // the group gets Modify only
+            Assert.Single(Check(AdminsSid, Allow(creatorOwner, full)));
+            Assert.Empty(Check(AdminsSid, Allow(everyone, modify)));           // broad SIDs are reported separately (BroadAccess)
+            // Bootstrap: a standard account created and owns the root.
+            Assert.Empty(Check(AccountA, Allow(AccountA, full), Allow(SyntheticUsersGroup, modify)));
+            Assert.Single(Check(AccountA, Allow(AccountB, modify)));            // the owner, not an administrator, may have added it
+            Assert.Equal(2, Check(SystemSid, Allow(AccountA, full), Allow(AccountB, full)).Count);
+        }
+
+        [Fact]
+        public void A_non_member_standard_account_has_no_entry_on_a_new_root()
+        {
+            using (var dir = new TempDir("acl-nonmember"))
+            {
+                var root = System.IO.Path.Combine(dir.Path, "data-root");
+                Assert.Equal(ParvNegar.App.Services.AclOutcome.Created, ParvNegar.App.Services.DataFolderAcl.Prepare(root, SyntheticUsersGroup, out var report));
+                using (var me = System.Security.Principal.WindowsIdentity.GetCurrent())
+                {
+                    var allowed = new System.Collections.Generic.HashSet<System.Security.Principal.SecurityIdentifier> { SystemSid, AdminsSid, SyntheticUsersGroup, me.User };
+                    // Every entry belongs to SYSTEM, Administrators, the group or the creating account: a standard
+                    // account outside the group (AccountB stands in for it) matches none of them.
+                    Assert.All(RulesOf(root), r => Assert.Contains((System.Security.Principal.SecurityIdentifier)r.IdentityReference, allowed));
+                    Assert.DoesNotContain(RulesOf(root), r => r.IdentityReference.Equals(AccountB));
+                    Assert.True(ParvNegar.App.Services.DataFolderAcl.IsApprovedOwner(Sid(report.OwnerSid), me.User));
+                }
+                // Nested folders inherit the same entries.
+                var nested = System.IO.Path.Combine(root, "a", "b", "c");
+                System.IO.Directory.CreateDirectory(nested);
+                var nestedRules = new System.IO.DirectoryInfo(nested).GetAccessControl().GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Cast<System.Security.AccessControl.FileSystemAccessRule>().ToList();
+                Assert.DoesNotContain(nestedRules, r => r.IdentityReference.Equals(AccountB));
+                Assert.Contains(nestedRules, r => r.IdentityReference.Equals(SyntheticUsersGroup) && r.IsInherited);
+                Assert.Equal(ParvNegar.App.Services.AclOutcome.Secure, ParvNegar.App.Services.DataFolderAcl.Prepare(root, SyntheticUsersGroup, out _));
+            }
+        }
+
+        [Fact]
+        public void A_named_entry_is_never_removed_and_is_refused_unless_an_administrator_owns_the_root()
+        {
+            using (var dir = new TempDir("acl-named"))
+            {
+                var root = System.IO.Path.Combine(dir.Path, "data-root");
+                Assert.True(ParvNegar.App.Services.DataFolderAcl.EnsureCreated(root, SyntheticUsersGroup, out var detail), detail);
+                var info = new System.IO.DirectoryInfo(root);
+                var sec = info.GetAccessControl();
+                sec.AddAccessRule(Allow(AccountB, System.Security.AccessControl.FileSystemRights.Modify));
+                info.SetAccessControl(sec);
+                var before = info.GetAccessControl().GetSecurityDescriptorSddlForm(System.Security.AccessControl.AccessControlSections.Access);
+                var outcome = ParvNegar.App.Services.DataFolderAcl.Prepare(root, SyntheticUsersGroup, out var report);
+                var owner = Sid(report.OwnerSid);
+                if (owner.Equals(AdminsSid) || owner.Equals(SystemSid))
+                {
+                    Assert.Equal(ParvNegar.App.Services.AclOutcome.Secure, outcome); // only an administrator can have added it
+                }
+                else
+                {
+                    Assert.Equal(ParvNegar.App.Services.AclOutcome.Insecure, outcome); // the standard owner may have added it
+                    Assert.Contains(report.UnapprovedAccess, e => e.StartsWith(".|" + AccountB.Value + "|", StringComparison.Ordinal));
+                }
+                Assert.Equal(before, new System.IO.DirectoryInfo(root).GetAccessControl().GetSecurityDescriptorSddlForm(System.Security.AccessControl.AccessControlSections.Access));
+            }
+        }
+
+        [Fact]
+        public void A_subfolder_with_a_broad_entry_or_a_junction_makes_the_root_insecure_and_nothing_is_changed()
+        {
+            using (var dir = new TempDir("acl-sub"))
+            {
+                var root = System.IO.Path.Combine(dir.Path, "data-root");
+                Assert.True(ParvNegar.App.Services.DataFolderAcl.EnsureCreated(root, SyntheticUsersGroup, out var detail), detail);
+                var sub = System.IO.Path.Combine(root, "installation", "attachments");
+                System.IO.Directory.CreateDirectory(sub);
+                Assert.True(ParvNegar.App.Services.DataFolderAcl.Inspect(root, SyntheticUsersGroup).IsSecure);
+                var info = new System.IO.DirectoryInfo(sub);
+                var sec = info.GetAccessControl();
+                var everyone = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.WorldSid, null);
+                sec.AddAccessRule(Allow(everyone, System.Security.AccessControl.FileSystemRights.ReadAndExecute));
+                info.SetAccessControl(sec);
+                var before = info.GetAccessControl().GetSecurityDescriptorSddlForm(System.Security.AccessControl.AccessControlSections.Access);
+                Assert.Equal(ParvNegar.App.Services.AclOutcome.Insecure, ParvNegar.App.Services.DataFolderAcl.Prepare(root, SyntheticUsersGroup, out var report));
+                Assert.Contains(report.UnapprovedAccess, e => e.Contains(everyone.Value) && e.EndsWith("|broad", StringComparison.Ordinal));
+                Assert.Equal(before, new System.IO.DirectoryInfo(sub).GetAccessControl().GetSecurityDescriptorSddlForm(System.Security.AccessControl.AccessControlSections.Access));
+
+                sec = info.GetAccessControl();
+                sec.RemoveAccessRuleAll(Allow(everyone, System.Security.AccessControl.FileSystemRights.ReadAndExecute));
+                info.SetAccessControl(sec);
+                Assert.True(ParvNegar.App.Services.DataFolderAcl.Inspect(root, SyntheticUsersGroup).IsSecure);
+
+                var outside = System.IO.Path.Combine(dir.Path, "outside");
+                System.IO.Directory.CreateDirectory(outside);
+                var link = System.IO.Path.Combine(root, "installation", "link");
+                var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c mklink /J \"" + link + "\" \"" + outside + "\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+                using (var p = System.Diagnostics.Process.Start(psi)) { p.StandardOutput.ReadToEnd(); p.WaitForExit(); Assert.Equal(0, p.ExitCode); }
+                var r2 = ParvNegar.App.Services.DataFolderAcl.Inspect(root, SyntheticUsersGroup);
+                Assert.False(r2.IsSecure);
+                Assert.Contains(r2.UnapprovedAccess, e => e.EndsWith("|link", StringComparison.Ordinal));
+                System.IO.Directory.Delete(link);
             }
         }
 

@@ -56,6 +56,57 @@ namespace ParvNegar.Application.Tests
         }
 
         [Fact]
+        public void Two_active_owners_fail_closed_at_sign_in_and_recovery_and_nothing_is_changed()
+        {
+            using (var h = new Harness().Setup())
+            {
+                var id = h.AddDelegate("legacy.owner", DelegatePw);
+                h.AddDelegate("deputy.one", DelegatePw, Permissions.StudentView);
+                Sql(h, "UPDATE account SET role=1 WHERE id='" + id.ToString("D") + "';"); // legacy unrestricted promotion
+                h.Sm.Lock(LockReason.Logout);
+                var keysBefore = KeyFiles(h);
+
+                Assert.Equal(AuthResult.OwnerInvariantViolation, h.Sm.Login(Harness.Owner, Harness.OwnerPassword).Result);
+                Assert.False(h.Sm.HasSession);
+                Assert.Equal(AuthResult.OwnerInvariantViolation, h.Sm.Login("legacy.owner", DelegatePw).Result);
+                Assert.Equal(AuthResult.OwnerInvariantViolation, h.Sm.Login("deputy.one", DelegatePw).Result);
+                Assert.False(h.Sm.HasSession);
+                Assert.Equal(AuthResult.OwnerInvariantViolation, h.Sm.RecoverOwner(Harness.Owner, h.RecoveryCode, "recovered owner password 1405 ok").Result);
+                Assert.False(h.Sm.HasSession);
+                // Wrong credentials still look like ordinary failures: the state is not revealed before authentication.
+                Assert.Equal(AuthResult.InvalidCredentials, h.Sm.Login(Harness.Owner, "not the owner password at all").Result);
+
+                // No envelope, recovery key or device secret was replaced, rotated or removed by the refused attempts.
+                Assert.Equal(keysBefore, KeyFiles(h));
+                Assert.Equal(AppState.Locked, h.Sm.State);
+            }
+        }
+
+        private static System.Collections.Generic.SortedDictionary<string, string> KeyFiles(Harness h)
+        {
+            var d = new System.Collections.Generic.SortedDictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (path, bytes) in h.AllFiles())
+            {
+                var ext = Path.GetExtension(path);
+                if (ext == ".pnke" || ext == ".pnds") d[path.Substring(h.Paths.Root.Length)] = Convert.ToBase64String(bytes);
+            }
+            return d;
+        }
+
+        [Fact]
+        public void No_active_owner_fails_closed_for_delegates()
+        {
+            using (var h = new Harness().Setup())
+            {
+                h.AddDelegate("deputy.one", DelegatePw, Permissions.StudentView);
+                Sql(h, "UPDATE account SET status=2 WHERE role=1;"); // tampered or legacy: no active Owner left
+                h.Sm.Lock(LockReason.Logout);
+                Assert.Equal(AuthResult.OwnerInvariantViolation, h.Sm.Login("deputy.one", DelegatePw).Result);
+                Assert.False(h.Sm.HasSession);
+            }
+        }
+
+        [Fact]
         public void Full_portable_backup_is_owner_only_even_with_a_legacy_backup_create_grant()
         {
             using (var h = new Harness().Setup())
@@ -159,20 +210,62 @@ namespace ParvNegar.Application.Tests
                 h.Sm.GenerateActivationRequest(out var req);
                 h.Sm.Lock(LockReason.Logout);
                 File.Delete(LicenseBinding.PathFor(h.Paths)); // an administrator deleted the anchor
-                h.Restart();
                 var foreignFile = h.Issuer.License(req, Guid.NewGuid());
-                Assert.True(h.Sm.ImportLicense(foreignFile).IsValid); // cannot be decided before unlock
+                File.WriteAllBytes(h.Paths.LicenseFile, foreignFile); // and copied a foreign license in by hand
+                h.Restart();
+                Assert.True(h.Sm.License.IsValid); // cannot be decided before unlock
+                // The provisional pre-unlock binding is the installed (foreign) license: nothing decides for the database yet.
+                Assert.Equal(LicenseStatus.ForeignEntitlement, h.Sm.ImportLicense(h.LicenseFile).Status);
                 Assert.Equal(AuthResult.LicenseInvalid, h.Sm.Login(Harness.Owner, Harness.OwnerPassword).Result);
                 Assert.False(h.Sm.HasSession);
+                Assert.True(File.Exists(LicenseBinding.PathFor(h.Paths))); // re-created from the database after the credential check
                 Assert.Equal(AuthResult.LicenseInvalid, h.Sm.RecoverOwner(Harness.Owner, h.RecoveryCode, "recovered owner password 1405 ok").Result);
                 Assert.False(h.Sm.HasSession);
-                // The original entitlement is imported again: sign-in works and the anchor is re-created.
+                // The original entitlement is imported again before sign-in: sign-in works.
                 Assert.True(h.Sm.ImportLicense(h.LicenseFile).IsValid);
                 Assert.True(h.Sm.Login(Harness.Owner, Harness.OwnerPassword).Ok);
                 Assert.True(File.Exists(LicenseBinding.PathFor(h.Paths)));
                 Assert.Equal(LicenseStatus.ForeignEntitlement, h.Sm.ImportLicense(foreignFile).Status);
             }
         }
+
+        [Fact]
+        public void Without_the_anchor_a_foreign_import_never_replaces_a_working_license()
+        {
+            using (var h = new Harness().Setup())
+            {
+                h.Sm.GenerateActivationRequest(out var req);
+                h.Sm.Lock(LockReason.Logout);
+                File.Delete(LicenseBinding.PathFor(h.Paths));
+                h.Restart();
+                var before = File.ReadAllBytes(h.Paths.LicenseFile);
+                Assert.Equal(LicenseStatus.ForeignEntitlement, h.Sm.ImportLicense(h.Issuer.License(req, Guid.NewGuid(), revision: 7)).Status);
+                Assert.Equal(before, File.ReadAllBytes(h.Paths.LicenseFile)); // the installation stays usable
+                Assert.Equal(AppState.Locked, h.Sm.State);
+                Assert.True(h.Sm.Login(Harness.Owner, Harness.OwnerPassword).Ok);
+            }
+        }
+
+        [Fact]
+        public void After_a_hardware_change_without_the_anchor_a_reissued_license_of_the_same_entitlement_is_accepted()
+        {
+            using (var h = new Harness().Setup())
+            {
+                var id = BoundId(h);
+                h.Sm.Lock(LockReason.Logout);
+                File.Delete(LicenseBinding.PathFor(h.Paths));
+                h.Signals.Disk = "REPLACED-DISK-0001"; h.Signals.Smbios = "00000000-0000-0000-0000-00000000BEEF"; // two of three signals changed
+                h.Restart();
+                Assert.False(h.Sm.License.IsValid); // the old device binding no longer matches
+                h.Sm.GenerateActivationRequest(out var req);
+                Assert.True(h.Sm.ImportLicense(h.Issuer.License(req, id, revision: 2)).IsValid); // publisher reissue
+                Assert.True(h.Sm.Login(Harness.Owner, Harness.OwnerPassword).Ok);
+                Assert.Equal(2, LicenseBinding.Read(h.Paths, GuardFor(h), InstallId(h)).MaxRevision);
+            }
+        }
+
+        private static GuardKey GuardFor(Harness h) => new GuardKey(h.Paths, h.Dpapi);
+        private static Guid InstallId(Harness h) => InstallationMarker.Read(h.Paths.MarkerFile).InstallId;
 
         [Fact]
         public void A_tampered_anchor_is_ignored_and_rewritten_from_the_database()

@@ -204,6 +204,7 @@ namespace ParvNegar.App.ViewModels
                 case AuthResult.AlreadyInitialized: return "این نصب قبلاً راه‌اندازی شده است؛ فایل راه‌اندازی دوباره پذیرفته نمی‌شود.";
                 case AuthResult.StaleArtifact: return "این فایل راه‌اندازی برای درخواست یا مجوز دیگری صادر شده است. آخرین فایل درخواست همین رایانه را به OAR NOVA بفرستید.";
                 case AuthResult.WrongState: return "این کار در وضعیت فعلی امکان‌پذیر نیست.";
+                case AuthResult.OwnerInvariantViolation: return "اطلاعات حساب مالک در این نصب ناسازگار است. برای حفظ اطلاعات، ورود متوقف شد. با پشتیبانی OAR NOVA تماس بگیرید.";
                 default: return "عملیات انجام نشد. اگر تکرار شد، با پشتیبانی تماس بگیرید.";
             }
         }

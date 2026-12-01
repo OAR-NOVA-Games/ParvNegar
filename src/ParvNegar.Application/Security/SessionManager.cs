@@ -30,6 +30,8 @@ namespace ParvNegar.Application.Security
     {
         Success, InvalidCredentials, Throttled, AccountDisabled, Busy, LicenseInvalid, NotInitialized, DeviceUnavailable,
         PasswordPolicy, WrongState, InvalidCode, InvalidProvisioning, AlreadyInitialized, StaleArtifact, Failed,
+        /// <summary>The database has zero or several active Owners (O-MULTIOWNER). Fail closed; nobody signs in.</summary>
+        OwnerInvariantViolation,
     }
 
     public sealed class AuthOutcome
@@ -249,6 +251,12 @@ namespace ParvNegar.Application.Security
                 if (anchor != null && (bound == null || anchor.LicenseId == bound.Value)) { bound = anchor.LicenseId; maxRevision = anchor.MaxRevision; }
             }
             var installed = CheckInstalledLicense(applyBinding: false);
+            // Anchor missing or unverifiable before sign-in (deleted, tampered, or the guard key changed): a
+            // currently valid installed license of this initialized installation is the provisional binding, so a
+            // foreign license cannot replace a working one. When no valid license is installed (Windows reinstall,
+            // replaced PC) any valid license may still be imported; the database decides at sign-in and recovery.
+            if (_paths.IsInitialized && !bound.HasValue && installed != null && installed.IsValid)
+                bound = Guid.ParseExact(installed.Claims.LicenseId, "D");
             if (installed != null && installed.IsValid && Guid.ParseExact(installed.Claims.LicenseId, "D") == newId)
                 maxRevision = Math.Max(maxRevision, installed.Claims.LicenseRevision);
             if (bound.HasValue && bound.Value != newId)
@@ -257,6 +265,19 @@ namespace ParvNegar.Application.Security
                 return new LicenseCheck { Status = LicenseStatus.Superseded, Claims = check.Claims, MatchedSignals = check.MatchedSignals,
                     Detail = "revision " + check.Claims.LicenseRevision + " < installed " + maxRevision };
             return check;
+        }
+
+        /// <summary>
+        /// Called after a successful credential check found that the installed license is not the database
+        /// entitlement. When the pre-unlock anchor is missing or unverifiable, it is re-created from the
+        /// authoritative database binding, so the original license can be imported again before sign-in and the
+        /// foreign one is refused. The revision floor restarts at 1: the database stores no revision (documented).
+        /// </summary>
+        private void RestoreLicenseAnchorFromDatabase(Guid installId, Guid licenseId)
+        {
+            if (ReadLicenseBinding() != null) return;
+            try { new LicenseBinding { InstallId = installId, LicenseId = licenseId, MaxRevision = 1 }.Write(_paths, _guard); }
+            catch (IOException) { } // the database binding stays authoritative
         }
 
         private LicenseBinding ReadLicenseBinding()

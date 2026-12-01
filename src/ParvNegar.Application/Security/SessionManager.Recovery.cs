@@ -79,7 +79,17 @@ namespace ParvNegar.Application.Security
                 {
                     new AuditLog(c, lmk.AuditKey(), _clock).Append(AuditKinds.RecoveryFailure, null, owner.Id.ToString("D"), "rejected", "license-entitlement");
                     c.Dispose(); lmk.Dispose();
+                    lock (_gate) RestoreLicenseAnchorFromDatabase(marker.InstallId, info.LicenseId);
                     return AuthOutcome.Of(AuthResult.LicenseInvalid);
+                }
+                // Single Owner invariant (O-MULTIOWNER): never pick one of several Owners, never act without one.
+                var activeOwners = AccountStore.ActiveOwnerCount(c, null);
+                if (activeOwners != 1)
+                {
+                    new AuditLog(c, lmk.AuditKey(), _clock).Append(AuditKinds.RecoveryFailure, null, owner.Id.ToString("D"), "rejected", "owner-invariant: active owners " + activeOwners);
+                    c.Dispose(); lmk.Dispose();
+                    _journal.Append(AuditKinds.RecoveryFailure, null, "owner-invariant");
+                    return AuthOutcome.Of(AuthResult.OwnerInvariantViolation);
                 }
                 var session = new Session(c, lmk, owner, marker.InstallId, _clock);
                 // Re-binding is decided by the primary device secret only. A device.pnds.new left by an interrupted
