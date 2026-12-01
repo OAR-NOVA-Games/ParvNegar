@@ -500,7 +500,9 @@ Owner prompt "Phase 02 Final Qualification and Private-Ready CI Optimization". M
 | `eaf9f7e` | CI-2: workflow, policy, evidence, portable gates and self-tests |
 | `99cf1c1` | Documentation: CI-2 strategy, security findings, Phase 3A corrections |
 | `5882367` | CI fix: a failed evidence lookup no longer fails the plan step (found by run 46712451412) |
-| this commit | Hosted evidence (§20.5–§20.7); documentation only |
+| `dfbcf67` | Hosted evidence (§20.5–§20.7); documentation only |
+| `01a68e1` | CI fix: evidence parents read from the commit object (the CI checkout is shallow) |
+| this commit | Final evidence update; documentation only |
 
 ### 20.2 CI architecture
 
@@ -526,7 +528,9 @@ Recorded in LMK-ROTATION-PLAN §10 and PHASE-03-PLAN §2. The §3 draft rotation
 | [46712451412](https://github.com/OAR-NOVA-Games/ParvNegar/actions/runs/46712451412) | `99cf1c1` | synchronize, draft | quick **failure** (the plan step inherited exit code 1 from a failed artifact lookup), full-gate skipped, ci-result failure | Defect in the new plan step: fixed in `5882367` |
 | [46712927795](https://github.com/OAR-NOVA-Games/ParvNegar/actions/runs/46712927795) | `5882367` | synchronize, draft | quick 37 s, full-gate skipped, ci-result 14 s; Linux only, 57 s wall | `FULL_VALIDATION_REQUIRED_DEFERRED_WHILE_DRAFT` (fails on purpose) |
 | [46713664254](https://github.com/OAR-NOVA-Games/ParvNegar/actions/runs/46713664254) | `5882367` | ready_for_review (the PR was marked ready under prompt §15) | quick 39 s, **full-gate 11 min 5 s**, ci-result 8 s; 12 min 2 s wall | **`FULL_VALIDATION_PASSED`** |
-| (see below) | docs commit after this one | synchronize, ready, documentation only | expected: quick and ci-result only | evidence path, recorded in the PR description |
+| [46716462507](https://github.com/OAR-NOVA-Games/ParvNegar/actions/runs/46716462507) | `dfbcf67` | synchronize, ready, documentation only | quick: evidence **rejected** ("tested commit is not the run's head commit"): the shallow checkout made the record list no parents. Failed closed, so full-gate ran; cancelled after 13.5 min by the next push. ci-result **failure** | Second defect, fixed in `01a68e1`. Also live proof that a cancelled required job fails `ci-result` (scenario 13). Cost: about 14 Windows minutes without new evidence |
+| [46719152058](https://github.com/OAR-NOVA-Games/ParvNegar/actions/runs/46719152058) | `01a68e1` | synchronize, ready (CI change, so full is required) | quick 29 s, **full-gate 16 min 8 s**, ci-result 9 s | **`FULL_VALIDATION_PASSED`**, 1,294 executions, cross-edition and native checks clean; evidence record with both merge parents (539 bytes) |
+| final run | this documentation commit | synchronize, ready, documentation only | see the PR description and the final report | evidence path expected |
 
 **Full gate details (run 46713664254, test merge commit `b47fc6c`):**
 - **Build:** 4/4 combinations OK (55 s).
@@ -562,7 +566,7 @@ These are estimates. They exclude extra full runs after review fixes on a ready 
 
 Ready for the owner's merge review, not merged.
 
-- The product code is qualified on the exact proposed merge state: locally, and by the hosted full gate (run 46713664254).
+- The product code is qualified on the exact proposed merge state: locally, and by the hosted full gates (run 46713664254 on `5882367`, run 46719152058 on `01a68e1`). Both runs had the same product source.
 - Documentation commits after that run do not change build-affecting content. The evidence path covers them, and the owner check re-verifies against the current `main` tip before merge.
 - **Open items:**
   - CI-TARGET (owner to confirm);
