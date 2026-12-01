@@ -475,4 +475,48 @@ The steps listed here on 2026-11-30 (hygiene, isolation, cross-edition, UI smoke
 
 ### 19.10 Commits, push, Draft PR and CI
 
-Filled in after the gates passed; see the following lines and the PR description.
+**Closure commits (2026-11-30, pushed to `feat/phase-02`, Draft PR #2):** `83694ba`, `40e4ce2`, `465a475`, `7ee17cb`.
+
+- **First hosted run, 46359272150 on `7ee17cb`:** failed in `full-gate`, step "Tests", first x86 project (`ParvNegar.Domain.Tests`, net10.0-windows win-x86).
+  - Command: `dotnet test … -f net10.0-windows -r win-x86 --no-build`.
+  - Decisive line: `Failed to load the dll from [C:\Program Files\dotnet\host\fxr\11.0.0\hostfxr.dll]`.
+  - Root cause: `setup-dotnet` sets `DOTNET_ROOT` to the x64 install, so the 32-bit testhost loaded the 64-bit `hostfxr`. This was the first CI run that reached x86 tests. Product code was not involved.
+- **Fix `55e8bcf`:** `DOTNET_ROOT_X86` points x86 hosts at `C:\Program Files (x86)\dotnet`. `test.ps1` records a failed project and continues.
+- **Run 46359957170 on `55e8bcf`:** **success**. 24/24 test runs exit 0, **1,258 executions**; full gate 16 min 27 s.
+- **Commit `adf539b`** (CI-DRAFT, draft runs hygiene only), run 46701719141: success in 27 s. That green `ci-result` on a draft with source changes is the defect CI-2 removes (CI-STRATEGY §9).
+
+**Final qualification closure (2026-12-01):** see §20.
+
+## 20. Final qualification and private-ready CI (2026-12-01)
+
+Owner prompt "Phase 02 Final Qualification and Private-Ready CI Optimization". Merge, Phase 3A/3B, visibility change, production keys and installers stay out of scope.
+
+### 20.1 Commits
+
+| Commit | Content |
+|---|---|
+| `adf539b` | CI-DRAFT (superseded) |
+| `242b8e6` | Product security fixes (§20.3) with tests |
+| `eaf9f7e` | CI-2: workflow, policy, evidence, portable gates and self-tests |
+| (docs commits) | This report and the strategy documents; listed in §20.5 |
+
+### 20.2 CI architecture
+
+See CI-STRATEGY. Before: Linux classify, Windows hygiene on every run, a Windows full gate classified by path, and a green `ci-result` for draft runs. After: one Linux `quick` job (identity, policy and gate self-tests, hygiene, isolation, plan), a Windows `full-gate` only when the plan says `run`, and a Linux `ci-result` that fails while qualification is deferred. Evidence-based skips exist for documentation follow-ups and for post-merge pushes.
+
+### 20.3 Focused security review findings (verified against source)
+
+| Item | Finding | Resolution |
+|---|---|---|
+| ACL (SESSION-SECURITY §7) | **Confirmed gap.** The creating standard account kept Full control and ownership, so it could grant any account access. Any named entry counted as secure. Subfolders were not checked. Elevated creators got a redundant personal entry | Owner and named-entry rules, subfolder scan, fail closed without removal, no personal entry for elevated creators; repair script sets the Administrators owner and reduces Full control to Modify. 5 new tests (E-P2-23) |
+| License anchor | **Confirmed gap.** With the anchor missing, a foreign license import before sign-in **replaced a working license**. The installation then needed a manual re-import. The database still refused access (no data exposure) | A valid installed license is the provisional binding; the anchor is re-created from the database after a credential check. Revision floor limitation documented (needs a DB column, Phase 3A). 2 new tests, 1 adapted (E-P2-24) |
+| Single Owner | **Confirmed inconsistency.** A database with two active Owners kept working, as the authorization document allowed | Sign-in and recovery fail closed for zero or several active Owners; nothing is changed automatically. 2 new tests (E-P2-25) |
+| Gates (found while porting) | **Confirmed bugs.** Under Windows PowerShell 5.1 the signing-key-format pattern never matched, because embedded quotes were stripped. Non-ASCII file names were quoted, so their extensions were not checked | Fixed; 28 gate self-tests on both platforms (E-P2-26) |
+
+### 20.4 Phase 3A design corrections
+
+Recorded in LMK-ROTATION-PLAN §10 and PHASE-03-PLAN §2. The §3 draft rotation retires the old recovery path before the new key is confirmed. It must be redesigned to nine properties before implementation. Phase 5 distinguishes rewrapping from re-encryption with fresh DEKs.
+
+### 20.5 Hosted qualification evidence
+
+Filled in from the actual runs; see the following update.

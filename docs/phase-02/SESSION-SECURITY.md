@@ -98,12 +98,28 @@ Policy approved by the owner on 2026-11-30 (O-ACL): a dedicated local Windows gr
   - SYSTEM: full control;
   - Administrators: full control;
   - the local group "ParvNegar Users", when an administrator has created it: **Modify** (read, write, create, rename, delete; no permission or ownership change), inherited by files and folders (tested with a synthetic SID);
-  - the Windows account that created it: full control (it owns the folder).
+  - the Windows account that created it: full control (it owns the folder). **Since 2026-12-01:** only when it is a standard (not elevated) account. An elevated administrator creates an administrator-owned root with no personal entry.
   - Other standard Windows accounts get no access.
+- **Ownership and named entries (review closure, 2026-12-01).** The approved policy says other standard accounts get no access. The original implementation kept the creating account's Full control and ownership, plus any named entry, so that account could grant access to anyone. Validation at every start now also checks:
+  - **Owner:** SYSTEM or Administrators (production model), or the account that is running ParvNegar (development or bootstrap: one Windows account). An owner that is another standard account fails closed (`UnapprovedOwner`).
+  - **Named allow entries on the root:** accepted only when an administrator owns the root, and only without permission-change, ownership or generic-all rights. On a root owned by a standard account, any named entry for another account fails closed, because that owner, not an administrator, may have added it.
+  - **Group entry:** "ParvNegar Users" with permission-change rights fails closed.
+  - **Subfolders:** explicit broad or unapproved entries, and junctions or symbolic links inside the root, fail closed. Files are not scanned (residual: a group member owns the files it creates).
+  - Inherited entries are covered by the inheritance rule and removed by narrowing.
+  - **Nothing is removed automatically.** An unapproved owner or entry leaves the folder unchanged (`Insecure`, message «…ابزار ترمیم دسترسی…»), because the application cannot tell a mistake from an administrator's intent.
+- **Production ownership and ACL model (administrator-controlled):** an administrator creates or repairs the root with `tools/admin/Repair-DataFolderAcl.ps1` (the Phase 7 installer will do the same). The script:
+  - sets the owner of the whole tree to Administrators;
+  - removes inheritance and broad groups;
+  - grants SYSTEM and Administrators Full control and "ParvNegar Users" Modify;
+  - reduces any standard account that had Full control or permission-change rights to Modify, and reports each one;
+  - reports explicit entries below the root, and resets them only with `-ResetSubfolders`;
+  - changes nothing with `-WhatIf`.
+  Development folders owned by the developer's account stay valid while that same account runs ParvNegar.
+- **Tests (synthetic SIDs only):** owner rules, named-entry rules (administrator-owned and bootstrap), a non-member account that matches no entry on a new root and its nested folders, a named entry never removed, a subfolder with a broad entry or a junction, and the existing inheritance, group, lock and junction cases. The developer's real accounts and groups are not changed.
   - Inherited "Users can read" from `%ProgramData%` is removed (tested).
 - **Existing root (review follow-up):** validated at every start (`DataFolderAcl.Prepare`):
   - **Reparse point** (junction or symbolic link): refused and left unchanged. Message «…یک میان‌بر (پیوند) به جای دیگری است…».
-  - **Inheritance from the parent, or an allow entry for Everyone, Users, Authenticated Users, Interactive, Guests or Anonymous:** the application narrows the DACL to the policy above when the current account may change it (it owns the folder). Explicit entries for named accounts or groups that an administrator added are kept. Data is never moved or deleted (tested).
+  - **Inheritance from the parent, or an allow entry for Everyone, Users, Authenticated Users, Interactive, Guests or Anonymous:** the application narrows the DACL to the policy above when the current account may change it (it owns the folder). Explicit entries for named accounts or groups are never removed. Since 2026-12-01 they must also pass the ownership and named-entry rules below, or the start fails closed. Data is never moved or deleted (tested).
   - **The group exists but has no entry:** the entry is added (only this group, never a broad SID).
   - **Exclusion:** narrowing runs only while ParvNegar holds the installation-wide data-root lock (§6). If another ParvNegar process holds it, the start stops with the "in use" message and the folder is unchanged (`AclOutcome.InUse`, tested). The admin script also refuses while `parvnegar.lock` is held.
   - **Narrowing impossible, or the current account lacks read, write and delete access:** fail closed with «دسترسی پوشه داده‌های پرونگار برای کاربران دیگر ویندوز باز است…». The folder is left unchanged. An administrator runs `tools/admin/Repair-DataFolderAcl.ps1 -CreateGroup -AddMember "PC\User"`.

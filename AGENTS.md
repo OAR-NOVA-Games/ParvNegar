@@ -25,6 +25,7 @@ Agents implement; the owner decides. These rules apply to every session in this 
 
 - Build and test all four combinations (net10/net48 × x64/x86) with `build.ps1` and `test.ps1`. Tests assert the real process architecture.
 - Run `tools/Run-CrossEdition.ps1` after any change to storage, crypto or backup formats.
+- CI is local-first, selective and merge-gated (`docs/phase-02/CI-STRATEGY.md`, decision CI-2). Qualify locally before pushing. Keep draft PRs as drafts while iterating; marking a PR ready starts the full Windows gate. Run `tools/ci/Test-CiMapping.ps1` and `tools/ci/Test-HygieneGates.ps1` after changing CI or gate scripts. Never weaken `ci-result` or add path filters. Before a merge the owner runs `tools/ci/Test-MergeReadiness.ps1`.
 - Any format change needs a version bump, a migration or reader rule, and an update to `docs/phase-01/STORAGE-FORMAT.md` or `docs/phase-02/LICENSE-FORMAT.md` / `STORAGE-CONTRACT-CHANGES.md`.
 - Protected operations go through `SessionManager.Run` (authorization in services, never only in the UI).
 - Windows PowerShell 5.1 reads BOM-less UTF-8 as ANSI: never rewrite Persian or UTF-8 files with `Get-Content`/`Set-Content`.

@@ -23,6 +23,8 @@ The operation needs the owner's current password. It runs with the exclusive dat
 
 ## 3. Steps (crash-safe; the same pattern as the Phase 2 follow-up recovery-key design)
 
+> **Superseded in part (owner review, 2026-12-01).** Steps 5–6 below retire the previous recovery envelope and `parvnegar.db.pre-rotation` **before** the new recovery key is shown and confirmed. That order is not acceptable. The table is kept as the historical draft. §10 lists the required corrections, and the Phase 3A design must satisfy them before any implementation starts.
+
 | # | Step | Durable state after the step | If the process dies here |
 |---|---|---|---|
 | 0 | Re-authenticate the owner. Write the `lmk.rotation.begin` audit event and a rotation journal `rotation.json`: new LMK id, old LMK id, phase. The journal is HMAC-ed with the **old** audit key. | Journal says `prepare` | Next start: delete the partial new files and the journal. The old LMK is still authoritative. |
@@ -76,3 +78,28 @@ Phase 2 already provides rewrapping (password change, delegate reset, recovery-k
 ## 9. Phase 3A qualification list
 
 The detailed engineering review must confirm, and Phase 3A must test: encrypted database rekeying; account-envelope replacement; credential re-enrolment; recovery-envelope transitions; audit-chain continuity across the key change; revoked-account behaviour; interrupted-rotation recovery (child-process kill at every step); cross-edition compatibility; old-backup limitations. See PHASE-03-PLAN §2.
+
+## 10. Required design corrections before Phase 3A (owner review, 2026-12-01)
+
+Design review only. Nothing is implemented. The detailed Phase 3A implementation prompt follows separate owner approval.
+
+**Defect in the §3 draft.** Step 6 deletes the old recovery envelope and `parvnegar.db.pre-rotation` before the new recovery key is presented and confirmed. If the process stops, or the owner never records the new key, between the commit point and the confirmation, the installation has no established recovery path. Its only full pre-rotation copy is also gone.
+
+The redesigned sequence must have these properties:
+
+1. **Recovery path always established.** At every durable state, the owner holds at least one usable recovery mechanism that was confirmed earlier: the old recovery key for the old generation, or the new key after confirmation.
+2. **Confirm before retiring.** The new recovery key is shown and confirmed (pending → confirmed, RECOVERY-POLICY §5) **before** anything irreversibly retires the previous recovery path: the old recovery envelope, or the material that lets it open the installation.
+3. **Restart rule per durable transition.** Every durable step has an explicit restart rule (roll back, roll forward, or wait for confirmation), written as a table like §3 and tested with child-process kills at each boundary.
+4. **Journal verification across the key change.** The rotation journal is authenticated under the old audit key. It must stay verifiable at every stage where it is read, including after the commit point. Either the old key stays derivable until cleanup, or the journal is re-authenticated under the new key in a recorded transition.
+5. **Coordinated switch.** Database replacement, envelope publication and the LMK generation switch are coordinated. No state may exist in which the authoritative database expects envelopes that are not yet published, or published envelopes reference a database that is not authoritative.
+6. **No mixed SQLite files.** Old and new databases each have their own WAL and SHM files. A replace operation must never combine the old database with the new database's `-wal`/`-shm`, or the reverse: checkpoint and close before the replace, use distinct names, and delete stale sidecar files under the journal's control.
+7. **Meaningful audit history.** The pre-rotation audit chain stays verifiable after the rotation. Example: the chain-transition event carries the old chain's final MAC, and the old audit key, or a verification commitment, is retained where the owner can still verify the old chain.
+8. **Cleanup never destroys the only recoverable copy.** Old-key material and `parvnegar.db.pre-rotation` are removed only after the new generation is confirmed: new recovery key confirmed, new database verified, and a recommended fresh backup offered.
+9. **Revoked accounts get nothing.** Disabled or deleted accounts never receive envelopes for the new LMK, including on any re-try or roll-forward path.
+
+**Phase 5 (attachments).** Separate two operations:
+
+- **Ordinary attachment-key rewrapping:** existing per-document DEKs are wrapped under the new AttachmentKey'. This is enough when only the wrapping key is in doubt.
+- **Compromise-response re-encryption:** if the previous DEKs may have been extracted, rewrapping does not help. Each document is re-encrypted under a **fresh** DEK.
+
+Neither operation revokes files, database copies or backups that were copied before the rotation. ParvNegar never claims that it does.

@@ -87,3 +87,22 @@ Command: `tools/Run-UiSmoke.ps1`. It runs a synthetic installation through the r
 Earlier sections are the record of their dates and are not changed. Cycle 2 ran on the closure working tree (uncommitted; tree hashes in PHASE-02-REVIEW-FOLLOWUP §19.3): **1,258 executions, 0 failed, 0 skipped**, 24 of 24 runs exit 0. Per combination: net10 x64 316, net10 x86 316, net48 x64 313, net48 x86 313. New tests: single Owner, owner-only backup, license entitlement (5), group ACL (3), blocklist version 2 (19). Two existing tests were adapted to the approved policies without weakening any assertion (PHASE-02-REVIEW-FOLLOWUP §19.3).
 
 After owner permission for PowerShell: cross-edition 185/185, UI smoke PASS (Modern x64 and Legacy x86, 19 steps each), compatibility kit on the host (24 checks, 4 signal reads, 4 interop sets, 4 shell smokes), hygiene and isolation OK, release-profile check failing on a development output as designed. Not run: the manual Windows checks (PHASE-02-REVIEW-FOLLOWUP §19.5) and old Windows.
+
+## 8. Final qualification and CI optimization closure (2026-12-01)
+
+Earlier sections stay as the record of their dates.
+
+**Source state:** commit `242b8e6` (product security fix). Tree `src` = `64a7c6d04f38c32f9fce57f3906f1e5be2aa2a0f`, tree `tests` = `5ee1b1afbbf6510f1add518cebb46d6b60fd703a`. The local run used this exact content before it was committed: `build.ps1 -LockedRestore`, then `test.ps1 -NoBuild`, on Windows 11 with Windows PowerShell 5.1.
+
+- **Builds:** 4 of 4 OK.
+- **Tests, first run:** 1,294 executions, 1 failed, 0 skipped, 23 of 24 runs with exit 0. Per combination: net10 x64 325, net10 x86 325, net48 x64 322, net48 x86 322. New tests: 9 per combination (App +5, Application +4).
+  - **The failure:** `BackupArchiveTests.Sources_cannot_be_opened_for_writing_while_the_backup_is_written` on net10 x86. `IOException`: the file is being used by another process.
+  - **Cause:** a pre-existing timing race in the test. Its writer loop can open the source before `BackupArchive.Create` does, so Create's own open fails. Storage code and tests are unchanged by this closure.
+  - **Rerun:** the same project and combination passed 3 of 3 times (53/53 each). The test was not changed or excluded. It is recorded as a known flake for Phase 3A follow-up.
+- **Cross-edition:** 185/185 (`FAILED_CHECKS=0`). Not required (no storage, crypto or backup format change); run for evidence.
+- **Gates:** hygiene OK (314 files), isolation OK. Gate self-tests `Test-HygieneGates.ps1`: 28/28 on Windows PowerShell 5.1. CI policy self-tests `Test-CiMapping.ps1`: 84/84 (34 path cases, 11 evidence and tree cases, 22 event scenarios, 6 aggregate cases, 12 workflow rules).
+- **New tests:**
+  - Owner invariant: 2 tests (two active Owners, no active Owner).
+  - License anchor: 2 new tests and 1 adapted. The adapted test now plants the foreign license by hand, because a foreign import over a working license is refused.
+  - ACL: 5 new tests (owner rules, named-entry rules, non-member and nested folders, a named entry never removed, subfolder broad entry and junction). 1 adapted: the named entry moved to its own test, where it is accepted only on an administrator-owned root.
+- **Not run in this closure:** UI smoke, compatibility kit, manual Windows checks and old Windows. The user interface is unchanged except one new Persian error string. Hosted results are in PHASE-02-REVIEW-FOLLOWUP §19.10.

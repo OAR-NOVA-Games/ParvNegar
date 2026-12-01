@@ -9,7 +9,7 @@ Source: `Application/Security/Infrastructure.cs` (`Permissions`) and `SessionMan
   - A role change never creates an Owner: `SetRole(…, Owner)` on a delegate, and re-enabling a disabled Owner record while an Owner is active, are refused with `OwnershipTransferRequiredException` (tested).
   - The last active Owner cannot be disabled, deleted or demoted (`LastOwnerException`, tested).
   - Ownership moves only through the dedicated transfer operation (RECOVERY-POLICY §7). It is deferred behind gate G-OWNER-TRANSFER, so no Owner can be added in Phase 2.
-  - A second Owner created by the old unrestricted promotion (development databases only) keeps working, may be disabled or demoted, and can never be re-enabled while another Owner is active.
+  - ~~A second Owner created by the old unrestricted promotion (development databases only) keeps working…~~ **Superseded 2026-12-01:** an initialized installation whose database has **zero or several active Owners** is inconsistent. Sign-in (every account) and owner recovery fail closed with `OwnerInvariantViolation` and a privacy-minimized audit event. No Owner is chosen, demoted, disabled or deleted automatically, and no privilege is granted (tested). Wrong credentials still return the ordinary failure. Development databases with two Owners are recreated (synthetic data only). Controlled repair belongs to the ownership-transfer workflow (G-OWNER-TRANSFER), not to this closure.
 - **Delegated administrator:** created by an owner. Any number may exist. **All permissions are denied by default** (tested for every permission). Must change the temporary password before any protected access (tested).
 
 ## 2. Grantable permissions (delegates: only when granted)

@@ -40,3 +40,8 @@ The netstandard2.0 libraries are byte-identical between Modern and Legacy for th
 - `dotnet build -c Release -f <tfm> -r <rid> --no-restore -m:1` for App, DevTool and the six test projects: 4 of 4 combinations OK, 0 warnings in the spot-checked net10 x64 build.
 - Source state: uncommitted working tree; tree hashes and artifact hashes in PHASE-02-REVIEW-FOLLOWUP §19.3. `build.ps1` itself was not run; the commands above are the ones it runs. `Build-CompatKit.ps1` (publish of all four combinations) ran after owner permission: kit zip sha256 `a1943dcb209dbcc87a4890fc2d12a6d60709c44601808b78d88de0abe9e9502e`, 40,320,020 bytes (internal, not committed).
 - `dotnet list package --vulnerable --include-transitive`: 15 of 15 projects clean. `check-native-imports.py`: `WINDOWS7_BLOCKERS=0`.
+
+## Final qualification closure (2026-12-01)
+
+- `build.ps1 -LockedRestore` on the content of commit `242b8e6`: restore with locked lock files (unchanged), 4 of 4 combinations OK (net10 x64 11 s, net10 x86 15 s, net48 x64 12 s, net48 x86 11 s, warm cache).
+- Hosted full gate: see PHASE-02-REVIEW-FOLLOWUP §19.10. GitHub-hosted Windows runners are not evidence for Windows 7, 8.1 or 10.
