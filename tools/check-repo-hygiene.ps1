@@ -7,7 +7,10 @@ $ErrorActionPreference = "Stop"
 Set-Location (Resolve-Path (Join-Path $PSScriptRoot ".."))
 $problems = New-Object System.Collections.Generic.List[string]
 
-$files = @(git ls-files --cached --others --exclude-standard)
+# Portable on Windows PowerShell 5.1 and PowerShell 7 on Linux (CI quick gate). core.quotepath=off: non-ASCII
+# names are listed as they are (not quoted), so extension and directory tests see the real name.
+$root = (Get-Location).Path
+$files = @(git -c core.quotepath=off ls-files --cached --others --exclude-standard)
 $forbiddenExt = '\.(db|db-wal|db-shm|db-journal|sqlite|sqlite3|pnbk|bak|rar|zip|7z|doc|docx|xls|xlsx|ppt|pptx|pfx|p12|snk|pem|key|cer|env)$'
 foreach ($f in $files) {
     if ($f -match $forbiddenExt) { $problems.Add("forbidden file type: $f") }
@@ -15,8 +18,8 @@ foreach ($f in $files) {
 }
 
 $textExt = '\.(cs|xaml|sql|ps1|py|md|xml|json|props|targets|csproj|cmd|txt)$'
-foreach ($f in $files | Where-Object { $_ -match $textExt -and (Test-Path $_) }) {
-    $text = [System.IO.File]::ReadAllText((Resolve-Path $f))
+foreach ($f in $files | Where-Object { $_ -match $textExt -and (Test-Path -LiteralPath (Join-Path $root $_)) }) {
+    $text = [System.IO.File]::ReadAllText((Join-Path $root $f))
     if ($text -match '-----BEGIN [A-Z ]*PRIVATE KEY-----') { $problems.Add("private key material: $f") }
     # Strings.cs is the reviewed table of Persian UI labels ("رمز عبور" = "password" as a caption), not credentials.
     if ($text -match '(?i)(password|passwd|pwd)\s*=\s*"[^"]{6,}"' -and $f -notmatch '^tests/|^tools/|^docs/' -and $f -ne 'src/ParvNegar.App/ViewModels/Strings.cs') { $problems.Add("hard-coded password-like literal: $f") }
