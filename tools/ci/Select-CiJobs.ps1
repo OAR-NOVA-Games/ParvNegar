@@ -62,4 +62,7 @@ if ($true) {
         Add-Content -Path $env:GITHUB_OUTPUT -Value ("mode=" + $mode)
         Add-Content -Path $env:GITHUB_OUTPUT -Value ("evidence_run=" + $(if ($evidenceRun) { $evidenceRun } else { "" }))
     }
+    # The plan was decided. A failed native lookup (for example an expired evidence artifact) only means
+    # "no evidence" and must not leak its exit code into the step result.
+    exit 0
 }
