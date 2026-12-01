@@ -98,6 +98,13 @@ try {
     $bad = Record $b1 $h1; $bad.tested_tree = (G rev-parse "$b1^{tree}")
     $ev["record with a tree that was not tested"]     = ((Test-QualificationEvidence $bad $h1 (G rev-parse "$b1^{tree}")) -ne $null)
     $ev["unknown record format"]                     = ((Test-QualificationEvidence ([pscustomobject]@{ schema = 2 }) $h1 (Get-MergeTree $b1 $h1)) -ne $null)
+    # The full-gate checkout is shallow (depth 1): the merge commit's parents must still be read.
+    $shallow = Join-Path $fixture "shallow"
+    G tag merge-point $m | Out-Null
+    $url = ($fixture -replace '\\', '/'); if ($url.StartsWith("/")) { $url = "file://" + $url } else { $url = "file:///" + $url }
+    G clone -q --depth 1 --branch merge-point $url $shallow | Out-Null
+    Push-Location $shallow
+    try { $sp = @(Get-CommitParents $m); $ev["parents of a merge commit in a shallow clone"] = ($sp.Count -eq 2 -and $sp[0] -eq $b1 -and $sp[1] -eq $h1) } finally { Pop-Location }
     $ev["fingerprint ignores documentation only"]    = ((Get-TreeFingerprint (Get-MergeTree $b1 $h1)) -eq (Get-TreeFingerprint (Get-MergeTree $b1 $h2))) -and ((Get-TreeFingerprint (Get-MergeTree $b1 $h1)) -ne (Get-TreeFingerprint (Get-MergeTree $b1 $h3)))
 } finally { Pop-Location; Remove-Item -LiteralPath $fixture -Recurse -Force -ErrorAction SilentlyContinue }
 foreach ($k in $ev.Keys) { $total++; if (-not $ev[$k]) { $fail++; Write-Host "EVIDENCE FAIL: $k" } }

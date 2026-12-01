@@ -20,7 +20,8 @@ $ErrorActionPreference = "Stop"
 $head = (git rev-parse HEAD).Trim()
 if ($head -ne $Sha) { throw "checked-out commit $head is not the workflow commit $Sha" }
 $tree = (git rev-parse "HEAD^{tree}").Trim()
-$parents = @(((git rev-list --parents -n 1 HEAD) -split ' ') | Select-Object -Skip 1 | Where-Object { $_ })
+$parents = @(Get-CommitParents HEAD)   # the CI checkout is shallow: read the commit object, not the history
+if ($Event -eq "pull_request" -and $parents.Count -ne 2) { throw "pull_request test merge commit must have 2 parents, found $($parents.Count)" }
 $fingerprint = Get-TreeFingerprint $tree
 if (-not $fingerprint) { throw "fingerprint unavailable" }
 $record = [ordered]@{

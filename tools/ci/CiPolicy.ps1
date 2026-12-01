@@ -84,6 +84,18 @@ function Get-TreeFingerprint([string]$treeish) {
     try { return (($sha.ComputeHash($bytes) | ForEach-Object { $_.ToString("x2") }) -join "") } finally { $sha.Dispose() }
 }
 
+<# Parents of a commit, read from the commit object itself, so it also works in a shallow clone (where rev-list shows none). #>
+function Get-CommitParents([string]$rev) {
+    $lines = @(Invoke-Native { git cat-file -p $rev })
+    if ($LASTEXITCODE -ne 0) { return $null }
+    $parents = @()
+    foreach ($l in $lines) {
+        if ($l -eq "") { break }   # end of the header
+        if ($l -match '^parent ([0-9a-f]{40})$') { $parents += $Matches[1] }
+    }
+    return $parents   # callers wrap the result in @()
+}
+
 function Get-MergeTree([string]$first, [string]$second) {
     $out = @(Invoke-Native { git merge-tree --write-tree $first $second })
     if ($LASTEXITCODE -ne 0 -or $out.Count -eq 0) { return $null }
