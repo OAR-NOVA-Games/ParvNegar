@@ -128,8 +128,10 @@ GitHub bills included compute as a dollar amount (Free organization: $12 per mon
 | Run type | Measured duration | Estimated billed (private) |
 |---|---|---|
 | Draft run, old design (Linux classify, Windows hygiene, Linux ci-result) | 27 s wall; Windows job 17 s | about 1 Windows + 2 Linux minutes = $0.022 |
-| Draft run, new design | see PHASE-02-REVIEW-FOLLOWUP §19.10 | 2 Linux minutes = $0.012 |
-| Full run (old and new) | full gate 16 min 27 s (run 46359957170) | about 17 Windows + 2 Linux minutes = $0.182 (about 30 Linux-minute equivalents) |
+| Draft run, new design (run 46712927795) | 57 s wall; quick 37 s + ci-result 14 s, Linux only | 2 Linux minutes = $0.012 |
+| Full run, old design (run 46359957170) | full gate 16 min 27 s; plus Windows hygiene 14 s | about 18 Windows + 2 Linux minutes = $0.192 (32 Linux-minute equivalents) |
+| Full run, new design (run 46713664254) | 12 min 2 s wall; full gate 11 min 5 s, quick 39 s, ci-result 8 s | about 12 Windows + 2 Linux minutes = $0.132 (22 Linux-minute equivalents) |
+| Evidence run (documentation follow-up or post-merge push) | see PHASE-02-REVIEW-FOLLOWUP §20.5 | 2 Linux minutes = $0.012 |
 
 **Proposed per-repository target:** 10–15% of the shared allowance, about $1.20–$1.80 per month, which is 200–300 Linux-minute equivalents (owner to confirm). That covers about 6–9 full qualifications plus routine draft runs. A target never skips a required qualification. If it is exceeded, the owner decides.
 

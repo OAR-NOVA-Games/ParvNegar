@@ -498,7 +498,9 @@ Owner prompt "Phase 02 Final Qualification and Private-Ready CI Optimization". M
 | `adf539b` | CI-DRAFT (superseded) |
 | `242b8e6` | Product security fixes (§20.3) with tests |
 | `eaf9f7e` | CI-2: workflow, policy, evidence, portable gates and self-tests |
-| (docs commits) | This report and the strategy documents; listed in §20.5 |
+| `99cf1c1` | Documentation: CI-2 strategy, security findings, Phase 3A corrections |
+| `5882367` | CI fix: a failed evidence lookup no longer fails the plan step (found by run 46712451412) |
+| this commit | Hosted evidence (§20.5–§20.7); documentation only |
 
 ### 20.2 CI architecture
 
@@ -517,6 +519,55 @@ See CI-STRATEGY. Before: Linux classify, Windows hygiene on every run, a Windows
 
 Recorded in LMK-ROTATION-PLAN §10 and PHASE-03-PLAN §2. The §3 draft rotation retires the old recovery path before the new key is confirmed. It must be redesigned to nine properties before implementation. Phase 5 distinguishes rewrapping from re-encryption with fresh DEKs.
 
-### 20.5 Hosted qualification evidence
+### 20.5 Hosted qualification evidence (actual GitHub-hosted runs)
 
-Filled in from the actual runs; see the following update.
+| Run | Commit | Event / state | Jobs (measured) | Result |
+|---|---|---|---|---|
+| [46712451412](https://github.com/OAR-NOVA-Games/ParvNegar/actions/runs/46712451412) | `99cf1c1` | synchronize, draft | quick **failure** (the plan step inherited exit code 1 from a failed artifact lookup), full-gate skipped, ci-result failure | Defect in the new plan step: fixed in `5882367` |
+| [46712927795](https://github.com/OAR-NOVA-Games/ParvNegar/actions/runs/46712927795) | `5882367` | synchronize, draft | quick 37 s, full-gate skipped, ci-result 14 s; Linux only, 57 s wall | `FULL_VALIDATION_REQUIRED_DEFERRED_WHILE_DRAFT` (fails on purpose) |
+| [46713664254](https://github.com/OAR-NOVA-Games/ParvNegar/actions/runs/46713664254) | `5882367` | ready_for_review (the PR was marked ready under prompt §15) | quick 39 s, **full-gate 11 min 5 s**, ci-result 8 s; 12 min 2 s wall | **`FULL_VALIDATION_PASSED`** |
+| (see below) | docs commit after this one | synchronize, ready, documentation only | expected: quick and ci-result only | evidence path, recorded in the PR description |
+
+**Full gate details (run 46713664254, test merge commit `b47fc6c`):**
+- **Build:** 4/4 combinations OK (55 s).
+- **Tests:** 24/24 runs exit 0, **1,294 executions, 0 failed, 0 skipped** (8 min 47 s).
+  - Per combination: net10 x64 325, net10 x86 325, net48 x64 322, net48 x86 322.
+  - The real process architecture is asserted in every run.
+  - The x86 runtimes (Microsoft.NETCore.App and WindowsDesktop.App 10.0.15) were preinstalled on the image, so nothing was downloaded. The PE check confirmed a 32-bit `dotnet.exe`.
+- **Cross-edition:** `FAILED_CHECKS=0`.
+- **Isolation:** OK with build outputs. Hygiene and isolation also passed under Windows PowerShell 5.1. There, hygiene counted 2,539 files, because the restored NuGet cache in the workspace is untracked and not ignored. This is stricter than the Linux run (314 files), and it passed.
+- **Other checks:** dependency audit clean; `WINDOWS7_BLOCKERS=0`.
+- **NuGet cache:** restored (hit).
+- **Artifacts:** test results 267,754 bytes (3 days); evidence 482 bytes (30 days).
+
+**Quick job on Linux (PowerShell 7.6):** `CI_MAPPING_OK cases=84`, `HYGIENE_GATE_TESTS_OK cases=28`, hygiene OK (314 files), isolation OK. The Windows PowerShell 5.1 run of the same self-tests is in TEST-EVIDENCE §8. Exact-equivalence evidence: the same 28 cases, the same verdicts.
+
+**Billing evidence:** the repository is public, so GitHub reports **0 billable milliseconds** for every run (timing API). Account-level usage needs the `admin:org` scope, which was not requested. Private-repository cost is an **estimate**: CI-STRATEGY §7, at $0.006 per Linux minute and $0.010 per Windows minute, with an assumed rounding up per job.
+
+**Estimated monthly cost, private** (assumes 2 PR qualifications and 2 merges per month):
+
+| Development pushes per month | CI-1 (every PR push runs full, every merge runs full) | CI-2 (drafts cheap, ready once, merge by evidence) | Saving |
+|---|---|---|---|
+| 10 | 12 × $0.192 = $2.30 (384 Linux-eq. min) | 10 × $0.012 + 2 × $0.132 + 2 × $0.012 = $0.41 (68) | about 82% |
+| 20 | 22 × $0.192 = $4.22 (704) | $0.53 (88) | about 87% |
+| 40 | 42 × $0.192 = $8.06 (1,344) | $0.77 (128) | about 90% |
+
+These are estimates. They exclude extra full runs after review fixes on a ready PR: each costs about $0.132.
+
+### 20.6 Branch protection
+
+`main` has no protection and no rulesets today. The organization is on GitHub Free, so a private repository cannot get required checks or rulesets. The owner's procedural exact-SHA check is `tools/ci/Test-MergeReadiness.ps1` (CI-STRATEGY §6). Nothing here claims server-enforced protection.
+
+### 20.7 Merge-readiness recommendation
+
+Ready for the owner's merge review, not merged.
+
+- The product code is qualified on the exact proposed merge state: locally, and by the hosted full gate (run 46713664254).
+- Documentation commits after that run do not change build-affecting content. The evidence path covers them, and the owner check re-verifies against the current `main` tip before merge.
+- **Open items:**
+  - CI-TARGET (owner to confirm);
+  - the known Storage test race (TEST-EVIDENCE §8);
+  - the revision-floor database column (Phase 3A);
+  - G-OWNER-TRANSFER;
+  - the installer ACL setup (Phase 7);
+  - Windows 7, 8.1 and 10 runtime evidence (not claimed).
