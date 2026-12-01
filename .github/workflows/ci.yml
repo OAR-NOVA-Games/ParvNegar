@@ -2,6 +2,8 @@
 # - Pull requests to main and pushes to main (merges, and any direct push) are covered.
 # - tools/ci/Select-CiJobs.ps1 maps changed paths: documentation-only -> hygiene gate; anything else,
 #   including unknown paths -> full gate. "Run workflow" (workflow_dispatch) always runs the full gate.
+# - Draft pull requests run the hygiene gate only. Marking the PR ready for review starts the full gate,
+#   so the last run before any merge is classified normally.
 # - "ci-result" is the single aggregate required check: it fails unless every job that had to run passed.
 # - Superseded pull-request runs are cancelled; pushes to main are never cancelled.
 # - Standard runners only, explicit timeouts, locked restore, NuGet cache keyed by the lock files.
@@ -11,6 +13,7 @@ name: ci
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
@@ -45,6 +48,7 @@ jobs:
         shell: pwsh
         run: |
           if ("${{ github.event_name }}" -eq "workflow_dispatch") { ./tools/ci/Select-CiJobs.ps1 -ForceFull; exit }
+          if ("${{ github.event.pull_request.draft }}" -eq "true") { ./tools/ci/Select-CiJobs.ps1 -Draft; exit }
           $base = "${{ github.event.pull_request.base.sha || github.event.before }}"
           if (-not $base -or $base -match '^0+$') { ./tools/ci/Select-CiJobs.ps1 -ForceFull; exit }
           ./tools/ci/Select-CiJobs.ps1 -Base $base -Head "${{ github.sha }}"

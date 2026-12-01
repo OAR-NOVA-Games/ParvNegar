@@ -5,9 +5,11 @@
   dependency checks) or only the HYGIENE gate (documentation-only changes).
   Rules, in order:
     1. Manual full validation (workflow_dispatch) or a push to main without a usable base  -> full
-    2. Any path that is not explicitly documentation                                         -> full
+    2. Draft pull request                                                                     -> hygiene only
+       (the full gate runs when the PR is marked ready for review, and on every later push)
+    3. Any path that is not explicitly documentation                                         -> full
        (unknown and unmapped paths are conservative: they always trigger the full gate)
-    3. Only documentation paths                                                               -> hygiene only
+    4. Only documentation paths                                                               -> hygiene only
   The hygiene gate (repository hygiene + issuer isolation) runs for every change.
 .EXAMPLE
   ./tools/ci/Select-CiJobs.ps1 -Files docs/phase-02/X.md,README.md      -> full=false
@@ -16,7 +18,8 @@ param(
     [string[]]$Files,
     [string]$Base,
     [string]$Head = "HEAD",
-    [switch]$ForceFull
+    [switch]$ForceFull,
+    [switch]$Draft
 )
 $ErrorActionPreference = "Stop"
 
@@ -36,8 +39,9 @@ function Test-IsDocumentation([string]$path) {
     return $false
 }
 
-function Get-CiDecision([string[]]$changed, [bool]$force) {
+function Get-CiDecision([string[]]$changed, [bool]$force, [bool]$draft = $false) {
     if ($force) { return [pscustomobject]@{ Full = $true; Reason = "manual full validation" } }
+    if ($draft) { return [pscustomobject]@{ Full = $false; Reason = "draft pull request (full gate runs when marked ready for review)" } }
     if ($null -eq $changed) { return [pscustomobject]@{ Full = $true; Reason = "changed files unknown" } }
     $list = @($changed | Where-Object { $_ -and $_.Trim() })
     if ($list.Count -eq 0) { return [pscustomobject]@{ Full = $true; Reason = "no changed files reported" } }
@@ -52,7 +56,7 @@ if ($MyInvocation.InvocationName -ne '.') {
         $changed = @(git diff --name-only "$Base...$Head")
         if ($LASTEXITCODE -ne 0) { $changed = $null }
     }
-    $d = Get-CiDecision $changed $ForceFull.IsPresent
+    $d = Get-CiDecision $changed $ForceFull.IsPresent $Draft.IsPresent
     Write-Host ("full=" + $d.Full.ToString().ToLowerInvariant() + "  (" + $d.Reason + ")")
     if ($env:GITHUB_OUTPUT) { Add-Content -Path $env:GITHUB_OUTPUT -Value ("full=" + $d.Full.ToString().ToLowerInvariant()) }
 }

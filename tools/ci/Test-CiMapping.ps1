@@ -47,6 +47,10 @@ foreach ($c in $cases) {
     if ($d.Full -ne $c.Full) { $fail++; Write-Host ("MAPPING FAIL: [" + ($c.Files -join ", ") + "] expected full=" + $c.Full + " got " + $d.Full) }
 }
 if ((Get-CiDecision @("docs/a.md") $true).Full -ne $true) { $fail++; Write-Host "MAPPING FAIL: manual full validation" }
-if ($fail -eq 0) { Write-Host ("CI_MAPPING_OK cases=" + ($cases.Count + 1)); exit 0 }
+if ((Get-CiDecision @("src/ParvNegar.Security/Primitives.cs") $false $true).Full -ne $false) { $fail++; Write-Host "MAPPING FAIL: draft pull request must skip the full gate" }
+if ((Get-CiDecision $null $false $true).Full -ne $false) { $fail++; Write-Host "MAPPING FAIL: draft pull request with unknown changes must skip the full gate" }
+if ((Get-CiDecision @("docs/a.md") $true $true).Full -ne $true) { $fail++; Write-Host "MAPPING FAIL: manual full validation must override draft" }
+if ((Get-CiDecision @("src/ParvNegar.Security/Primitives.cs") $false $false).Full -ne $true) { $fail++; Write-Host "MAPPING FAIL: ready pull request must run the full gate" }
+if ($fail -eq 0) { Write-Host ("CI_MAPPING_OK cases=" + ($cases.Count + 5)); exit 0 }
 Write-Host "CI_MAPPING_FAILURES=$fail"
 exit 1

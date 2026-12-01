@@ -6,7 +6,8 @@ Owner-approved: selective CI with controlled minute use. Files: `.github/workflo
 
 | Event | Covered | Gate |
 |---|---|---|
-| Pull request to `main` | Yes | Classified (§2) |
+| Draft pull request to `main` (opened, pushed, reopened) | Yes | **Hygiene only** (decision CI-DRAFT) |
+| Pull request to `main` that is ready for review, including the moment it is marked ready | Yes | Classified (§2) |
 | Push to `main`, including merges and any direct push | Yes | Classified against `github.event.before`. A new branch or unknown base runs the full gate |
 | Manual "Run workflow" (`workflow_dispatch`) | Yes | **Always full** |
 | Pushes to feature branches without a PR | No (saves minutes) | They run when the PR is opened |
@@ -16,7 +17,8 @@ Owner-approved: selective CI with controlled minute use. Files: `.github/workflo
 - **Documentation only** (hygiene gate only): `docs/**`, root `*.md`, `assets/brand-kit/00-Readme/**`, `assets/publisher/README.md`, `LICENSE`.
 - **Everything else** runs the **full gate**. That includes `src`, `tests`, `tools` (issuer, DevTool, scripts, CI scripts, kit), assets, build files (`*.props`, `*.targets`, `*.sln`, `global.json`), lock files, `.gitignore`, `.gitattributes`, the workflow itself, **and any unknown or unmapped path**.
 - **Conservative fallbacks:** mixed changes, empty change lists and unknown change lists all run the full gate.
-- **Mapping tests:** `Test-CiMapping.ps1` holds 33 cases and runs first in every CI run. Local result: `CI_MAPPING_OK cases=33`.
+- **Mapping tests:** `Test-CiMapping.ps1` holds 37 cases (33 path cases, manual run, and the draft rules) and runs first in every CI run. Local result: `CI_MAPPING_OK cases=37`.
+- **Draft rule:** a draft PR skips the full gate whatever it changes. A manual run still forces the full gate. Before any merge the PR must be ready for review, so its last run is classified by path. Do not merge a PR whose latest `ci-result` came from a draft run.
 
 ## 3. Jobs
 
