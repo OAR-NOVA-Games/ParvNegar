@@ -77,3 +77,14 @@ Each format has a format or version marker. Any future change follows the Phase 
 - **License format:** unchanged. The new `LicenseStatus.ForeignEntitlement` is a result value, not a file field.
 - **Permissions:** the stored identifier `backup.create` is unchanged; it moved from the grantable list to the owner-only list, so an existing grant row is ignored.
 - **Password blocklist:** an embedded resource, not a stored format. Version line `# version: 2`.
+
+## 7. Phase 3A (2026-12-04): schema 3, marker V2, witness, backup layout v2
+
+Documented in `docs/phase-03a/STORAGE-FORMAT.md`:
+- database schema 3 (migration `0003`);
+- installation marker V2 and generation directories;
+- the generation witness;
+- the staged `license.pnlic.pending`;
+- backup layout v2 (PNBK wire format unchanged).
+
+Phase 2 builds refuse schema 3 and marker V2 (tested with real Phase 2 binaries).

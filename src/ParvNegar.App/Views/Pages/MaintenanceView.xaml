@@ -1,0 +1,38 @@
+<UserControl x:Class="ParvNegar.App.Views.Pages.MaintenanceView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:ParvNegar.App.ViewModels"
+             xmlns:p="clr-namespace:ParvNegar.App.Views.Pages">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <Border Style="{StaticResource Card}" Margin="24" MaxWidth="680" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <StackPanel>
+                <TextBlock Style="{StaticResource Text.PageTitle}" Text="{x:Static vm:Strings.MaintenanceTitle}" />
+                <TextBlock Style="{StaticResource Text.Small}">
+                    <Run Text="{x:Static vm:Strings.KeyGeneration}" /> <Run Text="{Binding GenerationText, Mode=OneWay}" AutomationProperties.AutomationId="MaintenanceGeneration" />
+                </TextBlock>
+                <StackPanel Visibility="{Binding IsBackupOffer, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Style="{StaticResource Text.Body}" Text="{x:Static vm:Strings.BackupOfferIntro}" />
+                    <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.BackupPassphrase}" Target="{Binding ElementName=Pass1}" />
+                    <PasswordBox x:Name="Pass1" AutomationProperties.Name="{x:Static vm:Strings.BackupPassphrase}" />
+                    <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.BackupPassphraseRepeat}" Target="{Binding ElementName=Pass2}" />
+                    <PasswordBox x:Name="Pass2" AutomationProperties.Name="{x:Static vm:Strings.BackupPassphraseRepeat}" />
+                    <Border Style="{StaticResource Message.Warning}">
+                        <TextBlock Style="{StaticResource Text.Base}" FontSize="13" Foreground="{DynamicResource Brush.Warning}" Text="{x:Static vm:Strings.BackupDeclineWarning}" />
+                    </Border>
+                    <p:MessageBanner />
+                    <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
+                        <Button Style="{StaticResource Button.Primary}" Content="{x:Static vm:Strings.BackupCreate}" Click="OnBackup" AutomationProperties.AutomationId="CreateFreshBackup" />
+                        <Button Style="{StaticResource Button.Secondary}" Margin="10,0,0,0" Content="{x:Static vm:Strings.BackupDecline}" Command="{Binding DeclineCommand}" AutomationProperties.AutomationId="DeclineFreshBackup" />
+                    </StackPanel>
+                </StackPanel>
+                <StackPanel Visibility="{Binding IsRetirementBlocked, Converter={StaticResource BoolToVisibility}}">
+                    <p:MessageBanner />
+                    <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
+                        <Button Style="{StaticResource Button.Primary}" Content="{x:Static vm:Strings.RetirementRetry}" Command="{Binding RetryCommand}" />
+                        <Button Style="{StaticResource Button.Secondary}" Margin="10,0,0,0" Content="{x:Static vm:Strings.SignOut}" Command="{Binding SignOutCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </ScrollViewer>
+</UserControl>

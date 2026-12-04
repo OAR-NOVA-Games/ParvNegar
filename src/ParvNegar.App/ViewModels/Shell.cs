@@ -62,6 +62,8 @@ namespace ParvNegar.App.ViewModels
                 case AppState.PasswordChangeRequired: Page = new ChangePasswordPageViewModel(this, required: true); break;
                 case AppState.Authenticated: Page = new WorkspacePageViewModel(this); break;
                 case AppState.RecoveryRequired: Page = new RecoveryPageViewModel(this, deviceLost: true); break;
+                case AppState.SecurityMaintenance: Page = Page as RotationPageViewModel ?? (PageViewModel)new MaintenancePageViewModel(this); break;
+                case AppState.LicenseRepairRequired: Page = new LicenseRepairPageViewModel(this); break;
                 default: Page = new InvalidInstallationPageViewModel(this); break;
             }
         }

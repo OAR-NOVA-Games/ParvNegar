@@ -25,7 +25,7 @@ namespace ParvNegar.Application.Security
             lock (_gate)
             {
                 if (_session != null) return AuthOutcome.Of(AuthResult.WrongState);
-                if (_license == null || !_license.IsValid) return AuthOutcome.Of(AuthResult.LicenseInvalid);
+                if (!LicenseAllowsSignIn()) return AuthOutcome.Of(AuthResult.LicenseInvalid);
                 if (!_paths.IsInitialized) return AuthOutcome.Of(AuthResult.NotInitialized);
             }
             var canonical = Usernames.Canonicalize(username);
@@ -40,12 +40,14 @@ namespace ParvNegar.Application.Security
             var pw = PasswordPolicy.LoginBytes(password);
             try
             {
-                var marker = InstallationMarker.Read(_paths.MarkerFile);
+                var res = GenerationResolver.Resolve(_paths, _guard);
+                if (!res.Ok) { _journal.Append(AuditKinds.SecurityFailure, "generation", res.Problem.ToString()); Refresh(); return AuthOutcome.Of(AuthResult.GenerationInvalid); }
+                var marker = res.Marker;
                 var devices = LoadDeviceSecrets(marker.InstallId);
                 if (devices.Count == 0) { Refresh(); return AuthOutcome.Of(AuthResult.DeviceUnavailable); }
                 Session session = null;
                 AuthResult failure = AuthResult.InvalidCredentials;
-                var candidates = canonical == null ? new List<(string path, EnvelopeBinding binding, byte[] bytes)>() : AccountEnvelopeCandidates(EnvelopeBinding.HashUsername(canonical)).ToList();
+                var candidates = canonical == null ? new List<(string path, EnvelopeBinding binding, byte[] bytes)>() : AccountEnvelopeCandidates(res.Layout, EnvelopeBinding.HashUsername(canonical)).ToList();
                 if (candidates.Count == 0 || pw == null)
                 {
                     BurnKdf(); // same cost for unknown usernames
@@ -60,7 +62,7 @@ namespace ParvNegar.Application.Security
                         try { lmk = KeyEnvelopeV2.UnwrapWithPasswordAndDevice(cand.bytes, pw, device, marker.InstallId, out binding); }
                         catch (AuthenticationFailedException) { continue; }
                         catch (MalformedDataException) { continue; }
-                        var r = OpenAndValidate(lmk, binding, canonical, marker.InstallId, out session);
+                        var r = OpenAndValidate(lmk, binding, canonical, res, out session);
                         if (r == AuthResult.Success) { PromotePendingDevice(device); break; }
                         failure = r;
                     }
@@ -70,52 +72,47 @@ namespace ParvNegar.Application.Security
 
                 if (session == null)
                 {
-                    if (failure == AuthResult.OwnerInvariantViolation)
+                    if (failure == AuthResult.OwnerInvariantViolation || failure == AuthResult.GenerationInvalid || failure == AuthResult.MaintenanceInProgress)
                     {
-                        _journal.Append(AuditKinds.LoginFailure, key.Substring(2, 12), "owner-invariant");
-                        return AuthOutcome.Of(AuthResult.OwnerInvariantViolation);
+                        _journal.Append(AuditKinds.LoginFailure, key.Substring(2, 12), failure.ToString());
+                        return AuthOutcome.Of(failure);
                     }
                     if (failure != AuthResult.AccountDisabled) _throttle.RecordFailure(key);
-                    if (failure == AuthResult.LicenseInvalid)
-                    {
-                        _journal.Append(AuditKinds.LoginFailure, key.Substring(2, 12), "license-entitlement");
-                        Refresh();
-                        return AuthOutcome.Of(AuthResult.LicenseInvalid);
-                    }
-                    _journal.Append(failure == AuthResult.AccountDisabled ? AuditKinds.LoginFailure : AuditKinds.LoginFailure, key.Substring(2, 12), failure.ToString());
+                    _journal.Append(AuditKinds.LoginFailure, key.Substring(2, 12), failure.ToString());
                     return AuthOutcome.Of(failure == AuthResult.AccountDisabled ? AuthResult.AccountDisabled : AuthResult.InvalidCredentials);
                 }
                 _throttle.RecordSuccess(key);
+                AuthResult finish;
                 lock (_gate)
                 {
                     StartSession(session);
-                    ImportJournal();
-                    AdvanceLicenseBinding(_license?.Claims);
-                    Audit(AuditKinds.LoginSuccess, session.Account.Id.ToString("D"), session.Account.Id.ToString("D"), "success");
-                    CleanupOrphanEnvelopes();
+                    finish = FinishSignIn(session, res);
+                    if (finish == AuthResult.Success || finish == AuthResult.InterruptedOperationRolledBack)
+                        Audit(AuditKinds.LoginSuccess, session.Account.Id.ToString("D"), session.Account.Id.ToString("D"), "success", "mode " + session.Mode);
+                    else EndSession(LockReason.Explicit, raise: false);
                     _state = ComputeState();
                 }
+                if (finish == AuthResult.LicenseInvalid) Refresh();
                 RaiseChanged();
-                return AuthOutcome.Of(AuthResult.Success);
+                return AuthOutcome.Of(finish);
             }
             finally { Bytes.Wipe(pw); KdfGate.Release(); }
         }
 
-        /// <summary>The installed license is the entitlement recorded at setup (installation_info.license_id).</summary>
-        private bool LicenseMatchesInstallation(InstallationInfo info)
-        {
-            var l = _license;
-            return info != null && l != null && l.IsValid && Guid.TryParseExact(l.Claims.LicenseId, "D", out var id) && id == info.LicenseId;
-        }
-
-        /// <summary>Checks the authoritative account record. Rejects swapped, stale, disabled, deleted and transplanted envelopes.</summary>
-        private AuthResult OpenAndValidate(LocalMasterKey lmk, EnvelopeBinding binding, string canonical, Guid installId, out Session session)
+        /// <summary>
+        /// Checks the authoritative account record and the selected key generation. Rejects swapped, stale, disabled,
+        /// deleted and transplanted envelopes, a database that disagrees with the marker or the witness (§18.1), and an
+        /// installation without exactly one active Owner. License, rollback and maintenance rules run afterwards
+        /// (<see cref="FinishSignIn"/>).
+        /// </summary>
+        private AuthResult OpenAndValidate(LocalMasterKey lmk, EnvelopeBinding binding, string canonical, GenerationResolution res, out Session session)
         {
             session = null;
             SqliteConnection c = null;
+            var installId = res.Marker.InstallId;
             try
             {
-                c = EncryptedDatabase.Open(_paths.Installed.Database, lmk.DatabaseKey());
+                c = EncryptedDatabase.Open(res.Layout.Database, lmk.DatabaseKey());
                 MigrationRunner.Migrate(c, MigrationRunner.Embedded());
                 var info = AccountStore.Installation(c);
                 var acc = AccountStore.ById(c, binding.AccountId);
@@ -125,34 +122,41 @@ namespace ParvNegar.Application.Security
                     && acc.EnvelopeId == binding.EnvelopeId && acc.EnvelopeRevision == binding.Revision;
                 if (!consistent || acc.Status == AccountStatus.Deleted)
                 {
-                    new AuditLog(c, lmk.AuditKey(), _clock).Append(AuditKinds.SecurityFailure, null, binding.AccountId.ToString("D"), "envelope-rejected",
+                    FailureAudit(c, lmk, res, AuditKinds.SecurityFailure, binding.AccountId.ToString("D"), "envelope-rejected",
                         acc == null ? "unknown account" : acc.EnvelopeRevision != binding.Revision ? "stale revision " + binding.Revision + " (current " + acc.EnvelopeRevision + ")" : "binding mismatch");
                     c.Dispose(); lmk.Dispose();
                     return AuthResult.InvalidCredentials;
                 }
-                if (!LicenseMatchesInstallation(info))
+                var generationCheck = VerifySelectedGeneration(c, res);
+                if (generationCheck != null)
                 {
-                    new AuditLog(c, lmk.AuditKey(), _clock).Append(AuditKinds.SecurityFailure, null, acc.Id.ToString("D"), "license-entitlement", "installed license is not this installation's entitlement");
+                    _journal.Append(AuditKinds.SecurityFailure, "generation", generationCheck);
                     c.Dispose(); lmk.Dispose();
-                    lock (_gate) RestoreLicenseAnchorFromDatabase(installId, info.LicenseId);
-                    return AuthResult.LicenseInvalid;
+                    return AuthResult.GenerationInvalid;
                 }
                 // Single Owner invariant (O-MULTIOWNER): an installation with zero or several active Owners is
                 // inconsistent. Nobody signs in; no Owner is chosen, demoted or deleted automatically.
                 var activeOwners = AccountStore.ActiveOwnerCount(c, null);
                 if (activeOwners != 1)
                 {
-                    new AuditLog(c, lmk.AuditKey(), _clock).Append(AuditKinds.SecurityFailure, null, acc.Id.ToString("D"), "owner-invariant", "active owners: " + activeOwners);
+                    FailureAudit(c, lmk, res, AuditKinds.SecurityFailure, acc.Id.ToString("D"), "owner-invariant", "active owners: " + activeOwners);
                     c.Dispose(); lmk.Dispose();
                     return AuthResult.OwnerInvariantViolation;
                 }
                 if (acc.Status == AccountStatus.Disabled)
                 {
-                    new AuditLog(c, lmk.AuditKey(), _clock).Append(AuditKinds.LoginFailure, acc.Id.ToString("D"), acc.Id.ToString("D"), "disabled");
+                    FailureAudit(c, lmk, res, AuditKinds.LoginFailure, acc.Id.ToString("D"), "disabled", null);
                     c.Dispose(); lmk.Dispose();
                     return AuthResult.AccountDisabled;
                 }
-                session = new Session(c, lmk, acc, installId, _clock) { RecoveryKeyPendingConfirmation = acc.Role == AccountRole.Owner && !info.RecoveryConfirmed };
+                // A delegate never enters a generation that a rotation or transfer has frozen or not yet finished.
+                if (!acc.IsActiveOwner && OperationPending(c, res.Marker.GenerationId))
+                {
+                    FailureAudit(c, lmk, res, AuditKinds.LoginFailure, acc.Id.ToString("D"), "maintenance", null);
+                    c.Dispose(); lmk.Dispose();
+                    return AuthResult.MaintenanceInProgress;
+                }
+                session = new Session(c, lmk, acc, installId, _clock) { Layout = res.Layout, RecoveryKeyPendingConfirmation = acc.Role == AccountRole.Owner && !info.RecoveryConfirmed };
                 return AuthResult.Success;
             }
             catch (Exception ex) when (ex is DatabaseKeyException || ex is SqliteException || ex is MigrationException || ex is StorageSecurityException)
@@ -178,6 +182,7 @@ namespace ParvNegar.Application.Security
 
         private void ImportJournal()
         {
+            if (_session.Frozen) return; // a frozen generation is not written; the journal waits for the next session
             var records = _journal.ReadAll(out bool intact);
             foreach (var r in records)
                 _session.Audit.Append(r.Kind, null, r.Subject, r.Outcome, r.Verified ? "pre-unlock journal" : "pre-unlock journal (integrity NOT verified)", "pre-unlock", r.Utc == DateTime.MinValue ? (DateTime?)null : r.Utc);
@@ -188,11 +193,11 @@ namespace ParvNegar.Application.Security
         private void CleanupOrphanEnvelopes()
         {
             var referenced = new HashSet<Guid>(AccountStore.All(_session.Connection).Where(a => a.EnvelopeId.HasValue).Select(a => a.EnvelopeId.Value));
-            foreach (var f in Directory.GetFiles(_paths.Installed.AccountsDir, "*.pnke"))
+            foreach (var f in Directory.GetFiles(_session.Layout.AccountsDir, "*.pnke"))
                 if (Guid.TryParseExact(Path.GetFileNameWithoutExtension(f), "D", out var id) && !referenced.Contains(id))
                     try { File.Delete(f); } catch (IOException) { }
             var info = AccountStore.Installation(_session.Connection);
-            foreach (var f in Directory.GetFiles(_paths.Installed.RecoveryDir, "*.pnke"))
+            foreach (var f in Directory.GetFiles(_session.Layout.RecoveryDir, "*.pnke"))
                 if (Guid.TryParseExact(Path.GetFileNameWithoutExtension(f), "D", out var id) && id != info.RecoveryEnvelopeId)
                     try { File.Delete(f); } catch (IOException) { }
         }
@@ -298,8 +303,11 @@ namespace ParvNegar.Application.Security
             var s = _session;
             Interlocked.Exchange(ref _lockRequested, 0);
             if (s == null) return;
-            try { s.Audit.Append(reason == LockReason.Logout ? AuditKinds.Logout : AuditKinds.SessionLock, s.Account.Id.ToString("D"), null, reason.ToString()); }
-            catch (Exception ex) when (ex is SqliteException || ex is InvalidOperationException) { }
+            if (s.Frozen || s.Connection == null) _journal.Append(reason == LockReason.Logout ? AuditKinds.Logout : AuditKinds.SessionLock, s.Account.Id.ToString("D"), reason.ToString());
+            else
+                try { s.Audit.Append(reason == LockReason.Logout ? AuditKinds.Logout : AuditKinds.SessionLock, s.Account.Id.ToString("D"), null, reason.ToString()); }
+                catch (Exception ex) when (ex is SqliteException || ex is InvalidOperationException) { }
+            AbandonRotation(s);
             _generation++;          // invalidates every outstanding token
             Volatile.Write(ref _session, null);
             DiscardPendingRecoveryEnvelope(s);
@@ -382,6 +390,8 @@ namespace ParvNegar.Application.Security
             }
             s.Account = acc;
             if (permission == null) return s;
+            // Restricted states never run business work (§18.3, §18.8): only their dedicated operations are available.
+            if (s.Mode != SessionMode.Normal || s.Rotation != null || s.Frozen) throw new UnauthorizedOperationException(permission);
             if (acc.MustChangePassword || s.RecoveryKeyPendingConfirmation) throw new UnauthorizedOperationException(permission);
             if (acc.Role == AccountRole.Owner) return s;
             if (Permissions.IsOwnerOnly(permission) || !Permissions.IsGrantable(permission)) throw new UnauthorizedOperationException(permission);
@@ -420,9 +430,9 @@ namespace ParvNegar.Application.Security
                     // Re-authenticate with the current password against the current envelope.
                     bool verified = false;
                     byte[] device = null;
-                    if (cur != null && acc.EnvelopeId.HasValue && File.Exists(_paths.Installed.AccountEnvelope(acc.EnvelopeId.Value)))
+                    if (cur != null && acc.EnvelopeId.HasValue && File.Exists(s.Layout.AccountEnvelope(acc.EnvelopeId.Value)))
                     {
-                        var env = File.ReadAllBytes(_paths.Installed.AccountEnvelope(acc.EnvelopeId.Value));
+                        var env = File.ReadAllBytes(s.Layout.AccountEnvelope(acc.EnvelopeId.Value));
                         foreach (var d in devices)
                         {
                             try { using (KeyEnvelopeV2.UnwrapWithPasswordAndDevice(env, cur, d, s.InstallId, out var b)) verified = b.Revision == acc.EnvelopeRevision; }
@@ -460,7 +470,7 @@ namespace ParvNegar.Application.Security
         {
             var newId = Guid.NewGuid();
             var newRev = acc.EnvelopeRevision + 1;
-            var path = _paths.Installed.AccountEnvelope(newId);
+            var path = s.Layout.AccountEnvelope(newId);
             AtomicFile.Write(path, KeyEnvelopeV2.WrapWithPasswordAndDevice(s.Lmk, newPw, device,
                 new EnvelopeBinding(acc.Id, s.InstallId, newId, (uint)newRev, EnvelopeBinding.HashUsername(acc.Username)), _options.Kdf));
             try
@@ -477,7 +487,7 @@ namespace ParvNegar.Application.Security
             }
             catch { try { File.Delete(path); } catch (IOException) { } throw; }
             FaultPoints.Hit(FaultPoints.EnvelopeAfterCommit);
-            if (acc.EnvelopeId.HasValue) try { File.Delete(_paths.Installed.AccountEnvelope(acc.EnvelopeId.Value)); } catch (IOException) { }
+            if (acc.EnvelopeId.HasValue) try { File.Delete(s.Layout.AccountEnvelope(acc.EnvelopeId.Value)); } catch (IOException) { }
             FaultPoints.Hit(FaultPoints.EnvelopeAfterOldRemoved);
         }
 
@@ -510,7 +520,7 @@ namespace ParvNegar.Application.Security
                     }
                     else
                     {
-                        if (!File.Exists(_paths.Installed.RecoveryEnvelope(pending.EnvelopeId))) return false;
+                        if (!File.Exists(s.Layout.RecoveryEnvelope(pending.EnvelopeId))) return false;
                         if (AccountStore.Exec(s.Connection, tx, "UPDATE installation_info SET recovery_envelope_id=$e, recovery_revision=$r, recovery_confirmed=1 WHERE id=1 AND recovery_revision=$old;",
                             ("$e", pending.EnvelopeId.ToString("D")), ("$r", pending.Revision), ("$old", pending.Revision - 1)) != 1) return false;
                         previous = info.RecoveryEnvelopeId;
@@ -519,7 +529,7 @@ namespace ParvNegar.Application.Security
                     tx.Commit();
                 }
                 FaultPoints.Hit(FaultPoints.RecoveryKeyAfterConfirmCommit);
-                if (previous.HasValue) try { File.Delete(_paths.Installed.RecoveryEnvelope(previous.Value)); } catch (IOException) { }
+                if (previous.HasValue) try { File.Delete(s.Layout.RecoveryEnvelope(previous.Value)); } catch (IOException) { }
                 FaultPoints.Hit(FaultPoints.RecoveryKeyAfterOldRemoved);
                 s.PendingRecovery = null;
                 s.RecoveryKeyPendingConfirmation = false;
@@ -561,7 +571,7 @@ namespace ParvNegar.Application.Security
             {
                 var newId = Guid.NewGuid();
                 var rev = info.RecoveryRevision + 1;
-                AtomicFile.Write(_paths.Installed.RecoveryEnvelope(newId), KeyEnvelopeV2.WrapWithRecoveryKey(s.Lmk, rk, s.InstallId, newId, (uint)rev));
+                AtomicFile.Write(s.Layout.RecoveryEnvelope(newId), KeyEnvelopeV2.WrapWithRecoveryKey(s.Lmk, rk, s.InstallId, newId, (uint)rev));
                 FaultPoints.Hit(FaultPoints.RecoveryKeyAfterPendingEnvelope);
                 var code = TypedCode.Encode(rk, TypedCode.RecoveryKeyPurpose);
                 s.PendingRecovery = new PendingRecoveryKey(newId, rev, LastGroup(code), alreadyActive: false);
@@ -577,7 +587,7 @@ namespace ParvNegar.Application.Security
             var p = s.PendingRecovery;
             s.PendingRecovery = null;
             if (p == null || p.AlreadyActive) return;
-            try { File.Delete(_paths.Installed.RecoveryEnvelope(p.EnvelopeId)); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { File.Delete(s.Layout.RecoveryEnvelope(p.EnvelopeId)); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
 
         private static string LastGroup(string code) => code.Split('-').Last();

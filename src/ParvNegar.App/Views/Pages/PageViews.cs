@@ -11,6 +11,35 @@ namespace ParvNegar.App.Views.Pages
     // controls afterwards; secrets are never stored in view-model properties.
 
     public partial class LicenseView : UserControl { public LicenseView() { InitializeComponent(); } }
+    public partial class LicenseRepairView : UserControl { public LicenseRepairView() { InitializeComponent(); } }
+
+    public partial class RotationView : UserControl
+    {
+        public RotationView() { InitializeComponent(); PageHelpers.FocusFirst(this); }
+
+        private void OnStart(object sender, RoutedEventArgs e)
+        {
+            ((RotationPageViewModel)DataContext).Start(OwnerPw.Password, RecCur.Password, RecNew.Password, RecRep.Password);
+            PageHelpers.Clear(OwnerPw, RecCur, RecNew, RecRep);
+        }
+
+        private void OnConfirm(object sender, RoutedEventArgs e)
+        {
+            ((RotationPageViewModel)DataContext).Confirm(LastGroup.Text);
+            LastGroup.Clear();
+        }
+    }
+
+    public partial class MaintenanceView : UserControl
+    {
+        public MaintenanceView() { InitializeComponent(); }
+
+        private void OnBackup(object sender, RoutedEventArgs e)
+        {
+            ((MaintenancePageViewModel)DataContext).CreateBackup(Pass1.Password, Pass2.Password);
+            PageHelpers.Clear(Pass1, Pass2);
+        }
+    }
     public partial class ProvisioningView : UserControl { public ProvisioningView() { InitializeComponent(); } }
     public partial class InvalidInstallationView : UserControl { public InvalidInstallationView() { InitializeComponent(); } }
     public partial class WorkspaceView : UserControl { public WorkspaceView() { InitializeComponent(); } }

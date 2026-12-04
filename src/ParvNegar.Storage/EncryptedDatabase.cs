@@ -228,3 +228,60 @@ namespace ParvNegar.Storage
         }
     }
 }
+
+namespace ParvNegar.Storage
+{
+    /// <summary>Logical equality of two databases (rotation verification, backup verification): SHA-256 over every row of every table.</summary>
+    public static class DatabaseDigest
+    {
+        /// <summary>
+        /// Streams every user table in rowid order and hashes length-prefixed values with their storage class. Tables are
+        /// visited by name. Rows are read one at a time (bounded managed memory). Equal digests mean equal schema-visible content.
+        /// </summary>
+        public static string Compute(Microsoft.Data.Sqlite.SqliteConnection c, System.Collections.Generic.ICollection<string> skipTables = null)
+        {
+            var tables = new System.Collections.Generic.List<string>();
+            using (var cmd = c.CreateCommand())
+            {
+                cmd.CommandText = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name;";
+                using (var r = cmd.ExecuteReader()) while (r.Read()) tables.Add(r.GetString(0));
+            }
+            using (var h = System.Security.Cryptography.SHA256.Create())
+            {
+                void Feed(byte[] b) { h.TransformBlock(b, 0, b.Length, null, 0); }
+                foreach (var t in tables)
+                {
+                    if (skipTables != null && skipTables.Contains(t)) continue;
+                    Feed(System.Text.Encoding.UTF8.GetBytes("T\u0001" + t + "\u0001"));
+                    using (var cmd = c.CreateCommand())
+                    {
+                        cmd.CommandText = "SELECT * FROM \"" + t.Replace("\"", "\"\"") + "\" ORDER BY rowid;";
+                        using (var r = cmd.ExecuteReader())
+                            while (r.Read())
+                            {
+                                Feed(new byte[] { (byte)'R' });
+                                for (int i = 0; i < r.FieldCount; i++)
+                                {
+                                    byte[] v; byte tag;
+                                    if (r.IsDBNull(i)) { v = new byte[0]; tag = 0; }
+                                    else
+                                    {
+                                        var o = r.GetValue(i);
+                                        if (o is byte[] bb) { v = bb; tag = 1; }
+                                        else if (o is long l) { v = System.BitConverter.GetBytes(l); tag = 2; }
+                                        else if (o is double d) { v = System.BitConverter.GetBytes(d); tag = 3; }
+                                        else { v = System.Text.Encoding.UTF8.GetBytes(System.Convert.ToString(o, System.Globalization.CultureInfo.InvariantCulture)); tag = 4; }
+                                    }
+                                    Feed(new[] { tag });
+                                    Feed(System.BitConverter.GetBytes(v.Length));
+                                    Feed(v);
+                                }
+                            }
+                    }
+                }
+                h.TransformFinalBlock(new byte[0], 0, 0);
+                return Bytes.ToHex(h.Hash);
+            }
+        }
+    }
+}

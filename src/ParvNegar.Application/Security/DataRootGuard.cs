@@ -104,5 +104,30 @@ namespace ParvNegar.Application.Security
         public const string RecoveryKeyBeforeConfirmCommit = "recovery-key.before-confirm-commit";
         public const string RecoveryKeyAfterConfirmCommit = "recovery-key.after-confirm-commit";
         public const string RecoveryKeyAfterOldRemoved = "recovery-key.after-old-removed";
+
+        // Phase 3A key-generation operations (PHASE-03A-DESIGN §14, §18): one point per durable transition.
+        public const string RotationAfterBegin = "rotation.after-begin";
+        public const string RotationAfterCopy = "rotation.after-copy";
+        public const string RotationBeforeRekey = "rotation.before-rekey";
+        public const string RotationAfterRekey = "rotation.after-rekey";
+        public const string RotationAfterRekeyVerified = "rotation.after-rekey-verified";
+        public const string RotationAfterStagingCommit = "rotation.after-staging-commit";
+        public const string RotationAfterOwnerEnvelope = "rotation.after-owner-envelope";
+        public const string RotationAfterPendingRecovery = "rotation.after-pending-recovery";
+        public const string RotationAfterConfirm = "rotation.after-confirm";
+        public const string RotationAfterStagingRename = "rotation.after-staging-rename";
+        public const string RotationAfterMarker = "rotation.after-marker";
+        public const string RotationAfterWitness = "rotation.after-witness";
+        public const string RotationAfterCommitRecorded = "rotation.after-commit-recorded";
+        public const string RetireAfterRetiring = "retire.after-retiring";
+        public const string RetireDuring = "retire.during";
+        public const string RetireAfterComplete = "retire.after-complete";
+        public const string BackupOfferAfterArchive = "backup-offer.after-archive";
+        public const string BackupOfferAfterDecision = "backup-offer.after-decision";
+        public const string RollbackBeforeDelete = "rollback.before-delete";
+        public const string RollbackAfterDelete = "rollback.after-delete";
+        public const string LicenseAfterPendingFile = "license.after-pending-file";
+        public const string LicenseAfterFloorCommit = "license.after-floor-commit";
+        public const string LicenseAfterPromote = "license.after-promote";
     }
 }

@@ -226,22 +226,76 @@ namespace ParvNegar.Storage.Tests
             using (var work = new TempDir("bk-work"))
             {
                 var sources = MakeSources(src.Path);
+                var before = sources.ToDictionary(s => s.Name, s => Bytes.ToHex(Bytes.Sha256(File.ReadAllBytes(s.FilePath))));
                 var arc = work.File("m.pnbk");
-                // Max-bound KDF keeps Create busy while every source is already open with FileShare.Read.
-                var slow = new Argon2idParameters(Argon2idParameters.MaxMemoryKiB, Argon2idParameters.MaxIterations, 1);
-                var create = System.Threading.Tasks.Task.Run(() => BackupArchive.Create(arc, sources, Pass, 1, slow));
-                Exception writerError = null;
-                var deadline = DateTime.UtcNow.AddSeconds(30);
-                while (writerError == null && !create.IsCompleted && DateTime.UtcNow < deadline)
+                // Deterministic: the competing writers run inside Create's own stage callback, so the
+                // backup is guaranteed to hold its source handles when they try. No timing, no retries.
+                var seen = new List<BackupCreateStage>();
+                var refused = new List<string>();
+                BackupArchive.Create(arc, sources, Pass, 1, Fast, stage =>
                 {
-                    try { using (new FileStream(sources[0].FilePath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite)) { } System.Threading.Thread.Sleep(5); }
-                    catch (IOException ex) { writerError = ex; }
+                    seen.Add(stage);
+                    foreach (var s in sources)
+                    {
+                        AssertWriteRefused(s.FilePath);
+                        refused.Add(stage + ":" + s.Name);
+                    }
+                });
+                Assert.Equal(new[] { BackupCreateStage.SourcesOpened, BackupCreateStage.PartialWritten }, seen);
+                Assert.Equal(2 * sources.Count, refused.Count);
+
+                // Handles are released once Create returns; the sources were not changed.
+                foreach (var s in sources)
+                    using (new FileStream(s.FilePath, FileMode.Open, FileAccess.Write, FileShare.None)) { }
+                using (var info = BackupArchive.RestoreToStaging(arc, Pass, work.File("stage"), null))
+                {
+                    Assert.Equal(sources.Count, info.Entries.Count);
+                    foreach (var s in sources)
+                    {
+                        var restored = Path.Combine(work.File("stage"), s.Name.Replace('/', Path.DirectorySeparatorChar));
+                        Assert.Equal(before[s.Name], Bytes.ToHex(Bytes.Sha256(File.ReadAllBytes(restored))));
+                        Assert.Equal(before[s.Name], Bytes.ToHex(info.Entries.Single(e => e.Name == s.Name).Sha256));
+                    }
                 }
-                create.Wait();
-                Assert.NotNull(writerError);
+            }
+        }
+
+        [Theory]
+        [InlineData(0, false)] // SourcesOpened, failure
+        [InlineData(0, true)]  // SourcesOpened, cancellation
+        [InlineData(1, false)] // PartialWritten, failure
+        [InlineData(1, true)]  // PartialWritten, cancellation
+        public void Abort_at_each_stage_leaves_no_archive_or_partial_and_releases_sources(int stageIndex, bool cancel)
+        {
+            // Create has no CancellationToken; an abort is an exception thrown at a stage, which is how a
+            // caller-side cancellation (OperationCanceledException) or an I/O failure would surface.
+            var abortAt = (BackupCreateStage)stageIndex;
+            using (var src = new TempDir("bk-src"))
+            using (var work = new TempDir("bk-work"))
+            {
+                var sources = MakeSources(src.Path);
+                var arc = work.File("a.pnbk");
+                Exception thrown = cancel ? new OperationCanceledException("synthetic cancel") : (Exception)new IOException("synthetic failure");
+                var ex = Assert.ThrowsAny<Exception>(() => BackupArchive.Create(arc, sources, Pass, 1, Fast, stage =>
+                {
+                    if (stage == abortAt) throw thrown;
+                }));
+                Assert.Same(thrown, ex);
+                Assert.Empty(Directory.GetFileSystemEntries(work.Path));
+                foreach (var s in sources)
+                    using (new FileStream(s.FilePath, FileMode.Open, FileAccess.Write, FileShare.None)) { }
+                // A retry after the abort succeeds and restores.
+                BackupArchive.Create(arc, sources, Pass, 1, Fast);
                 using (var info = BackupArchive.RestoreToStaging(arc, Pass, work.File("stage"), null))
                     Assert.Equal(sources.Count, info.Entries.Count);
             }
+        }
+
+        private static void AssertWriteRefused(string path)
+        {
+            // FileShare.ReadWrite: the only possible conflict is the backup's FileShare.Read handle.
+            var ex = Assert.ThrowsAny<IOException>(() => { using (new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite)) { } });
+            Assert.Equal(32, ex.HResult & 0xFFFF); // ERROR_SHARING_VIOLATION
         }
 
         [Fact]

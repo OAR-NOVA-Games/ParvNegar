@@ -48,6 +48,14 @@
         "resolved": "6.1.2",
         "contentHash": "2hBr6zdbIBTDE3EhK7NSVNdX58uTK6iHW/P/Axmm9sl1xoGSLqDvMtpecn226TNwHByFokYwJmt/aQQNlO5CRw=="
       },
+      "parvnegar.application": {
+        "type": "Project",
+        "dependencies": {
+          "ParvNegar.Domain": "[0.1.0-dev, )",
+          "ParvNegar.Licensing": "[0.1.0-dev, )",
+          "ParvNegar.Storage": "[0.1.0-dev, )"
+        }
+      },
       "parvnegar.domain": {
         "type": "Project"
       },
@@ -137,6 +145,14 @@
         "type": "Transitive",
         "resolved": "3.0.2",
         "contentHash": "tnbRf0muOOSJK1RLCfyYK13jynFScgL4xMj7yC3oy8lrrGKXTKmOoWjfdV+cFfBRdppm4qST31hvp8ihgIgvMQ=="
+      },
+      "parvnegar.application": {
+        "type": "Project",
+        "dependencies": {
+          "ParvNegar.Domain": "[0.1.0-dev, )",
+          "ParvNegar.Licensing": "[0.1.0-dev, )",
+          "ParvNegar.Storage": "[0.1.0-dev, )"
+        }
       },
       "parvnegar.domain": {
         "type": "Project"
