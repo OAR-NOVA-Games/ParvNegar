@@ -226,6 +226,8 @@ namespace ParvNegar.Licensing
         Superseded,
         /// <summary>Valid, but for a different entitlement (license_id) than the one this initialized installation is bound to.</summary>
         ForeignEntitlement,
+        /// <summary>Valid, same entitlement and revision as the durable floor, but different signed content (PHASE-03A-DESIGN §18.8). Fail closed.</summary>
+        Conflict,
     }
 
     public sealed class LicenseCheck
@@ -234,6 +236,10 @@ namespace ParvNegar.Licensing
         public LicenseClaims Claims { get; internal set; }
         public int MatchedSignals { get; internal set; }
         public string Detail { get; internal set; }
+        /// <summary>SHA-256 of the signed canonical payload bytes (not the signature encoding); set once the signature verified.</summary>
+        public byte[] PayloadSha256 { get; internal set; }
+        /// <summary>Accepted into license\license.pnlic.pending only; promoted after the encrypted floor accepts it at the next sign-in.</summary>
+        public bool Staged { get; internal set; }
         public bool IsValid => Status == LicenseStatus.Valid;
     }
 
@@ -259,6 +265,13 @@ namespace ParvNegar.Licensing
             catch (WrongProductException) { return Fail(LicenseStatus.WrongProduct, "product_id"); }
             catch (LicenseFormatException ex) { return Fail(ex.Reason.StartsWith("format", StringComparison.Ordinal) || ex.Reason.Contains("unsupported") ? LicenseStatus.UnsupportedFormat : LicenseStatus.Malformed, ex.Reason); }
             if (!string.Equals(claims.Kid, env.Kid, StringComparison.Ordinal)) return Fail(LicenseStatus.Malformed, "payload kid differs from envelope kid");
+            var r = VerifyClaims(claims, edition, architecture, current);
+            r.PayloadSha256 = ParvNegar.Security.Bytes.Sha256(env.Payload);
+            return r;
+        }
+
+        private static LicenseCheck VerifyClaims(LicenseClaims claims, string edition, string architecture, DeviceClaims current)
+        {
 
             if (Array.IndexOf(claims.Editions, edition) < 0 || Array.IndexOf(claims.Architectures, architecture) < 0)
                 return new LicenseCheck { Status = LicenseStatus.WrongEdition, Claims = claims, Detail = edition + "/" + architecture };
