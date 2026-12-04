@@ -33,7 +33,7 @@ foreach ($tfm in @("net10.0-windows", "net48")) {
         $env:PARVNEGAR_PHASE2_FAULTHOST = $exe
         $env:PARVNEGAR_EXPECTED_ARCH = $rid.Substring(4)
         $ErrorActionPreference = "Continue"
-        $t = & dotnet test (Join-Path $root "tests\ParvNegar.Downgrade.Tests\ParvNegar.Downgrade.Tests.csproj") -c $Configuration -f $tfm -r $rid --logger "console;verbosity=normal" 2>&1 | Out-String
+        $t = & dotnet test (Join-Path $root "tests\ParvNegar.Qualification.Tests\ParvNegar.Qualification.Tests.csproj") -c $Configuration -f $tfm -r $rid --filter "FullyQualifiedName~Phase2DowngradeTests" --logger "console;verbosity=normal" 2>&1 | Out-String
         $code = $LASTEXITCODE
         $ErrorActionPreference = "Stop"
         $line = ($t -split "`n" | Where-Object { $_ -match "(Passed!|Failed!|Total tests)" } | Select-Object -Last 1)

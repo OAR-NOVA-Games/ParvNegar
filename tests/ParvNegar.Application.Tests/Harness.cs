@@ -117,8 +117,11 @@ namespace ParvNegar.Application.Tests
 
         public Harness() { Paths = new InstallationPaths(Dir.Path); Sm = NewManager(); }
 
+        /// <summary>Argon2id profile for envelopes; the fast test profile unless a test measures the real one.</summary>
+        public Argon2idParameters Kdf = Fast;
+
         public SessionManager NewManager() => new SessionManager(Paths, Issuer.Trust, Signals, Dpapi, Clock,
-            new SessionOptions { Edition = "legacy", Architecture = "x86", Kdf = Fast });
+            new SessionOptions { Edition = "legacy", Architecture = "x86", Kdf = Kdf });
 
         public void Restart() { Sm.Dispose(); Sm = NewManager(); }
 

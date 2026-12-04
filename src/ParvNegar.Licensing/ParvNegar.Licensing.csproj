@@ -19,6 +19,6 @@
     <InternalsVisibleTo Include="ParvNegar.Issuer" />
     <InternalsVisibleTo Include="ParvNegar.Application" />
     <InternalsVisibleTo Include="ParvNegar.Application.Tests" />
-    <InternalsVisibleTo Include="ParvNegar.Downgrade.Tests" />
+    <InternalsVisibleTo Include="ParvNegar.Qualification.Tests" />
   </ItemGroup>
 </Project>

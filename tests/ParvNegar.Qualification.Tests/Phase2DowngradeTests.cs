@@ -10,7 +10,7 @@ using ParvNegar.Security;
 using ParvNegar.Tests.Shared;
 using Xunit;
 
-namespace ParvNegar.Downgrade.Tests
+namespace ParvNegar.Qualification.Tests
 {
     /// <summary>
     /// A real Phase 2 build (ParvNegar.FaultHost compiled from the reviewed Phase 2 merge 0c63d8f, path in

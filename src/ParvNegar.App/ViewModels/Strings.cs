@@ -74,6 +74,7 @@ namespace ParvNegar.App.ViewModels
         public const string MaintenanceTitle = "تکمیل عملیات امنیتی";
         public const string BackupOfferIntro = "کلید تازه ثبت شده است. پیشنهاد می‌شود همین حالا یک نسخه پشتیبان رمزگذاری‌شده تازه بسازید. نسخه‌های پشتیبان قدیمی هنوز داده‌ها و کلید نسل قبلی را دارند؛ آن‌ها را در جای امن نگه دارید یا نابود کنید.";
         public const string BackupPassphrase = "عبارت عبور نسخه پشتیبان (دست‌کم ۱۵ نویسه)";
+        public const string BackupPassphraseRepeat = "تکرار عبارت عبور نسخه پشتیبان";
         public const string BackupCreate = "ساخت نسخه پشتیبان تازه";
         public const string BackupDecline = "فعلاً نه؛ ادامه بدون نسخه پشتیبان";
         public const string BackupDeclineWarning = "اگر نسخه پشتیبان تازه نسازید، برای بازگرداندن دسترسی فقط به کلید بازیابی تأییدشده و نسخه‌های پشتیبان قبلی تکیه دارید.";

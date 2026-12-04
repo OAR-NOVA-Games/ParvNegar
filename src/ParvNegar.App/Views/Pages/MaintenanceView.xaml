@@ -14,8 +14,8 @@
                     <TextBlock Style="{StaticResource Text.Body}" Text="{x:Static vm:Strings.BackupOfferIntro}" />
                     <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.BackupPassphrase}" Target="{Binding ElementName=Pass1}" />
                     <PasswordBox x:Name="Pass1" AutomationProperties.Name="{x:Static vm:Strings.BackupPassphrase}" />
-                    <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.RepeatPassword}" Target="{Binding ElementName=Pass2}" />
-                    <PasswordBox x:Name="Pass2" AutomationProperties.Name="{x:Static vm:Strings.RepeatPassword}" />
+                    <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.BackupPassphraseRepeat}" Target="{Binding ElementName=Pass2}" />
+                    <PasswordBox x:Name="Pass2" AutomationProperties.Name="{x:Static vm:Strings.BackupPassphraseRepeat}" />
                     <Border Style="{StaticResource Message.Warning}">
                         <TextBlock Style="{StaticResource Text.Base}" FontSize="13" Foreground="{DynamicResource Brush.Warning}" Text="{x:Static vm:Strings.BackupDeclineWarning}" />
                     </Border>

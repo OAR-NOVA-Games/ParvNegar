@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Phase 3A downgrade qualification: real Phase 2 binaries (built from the reviewed Phase 2 merge by
+  <!-- Phase 3A qualification runs outside test.ps1 (Run-DowngradeCheck.ps1, Run-Performance.ps1). Downgrade: real Phase 2 binaries (built from the reviewed Phase 2 merge by
        tools/Run-DowngradeCheck.ps1) against Phase 3A installations. Not part of test.ps1: it needs the old build. -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\ParvNegar.Application\ParvNegar.Application.csproj" />

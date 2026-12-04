@@ -14,6 +14,6 @@
     <InternalsVisibleTo Include="ParvNegar.App" />
     <InternalsVisibleTo Include="ParvNegar.FaultHost" />
     <InternalsVisibleTo Include="ParvNegar.DevTool" />
-    <InternalsVisibleTo Include="ParvNegar.Downgrade.Tests" />
+    <InternalsVisibleTo Include="ParvNegar.Qualification.Tests" />
   </ItemGroup>
 </Project>
