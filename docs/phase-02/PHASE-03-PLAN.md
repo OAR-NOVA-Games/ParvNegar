@@ -8,6 +8,8 @@ No real student records may be accepted into operational use before the Phase 3A
 
 ## 1. Entry gates
 
+**Status 2026-12-04:** entry gate 1 is met. PR #2 was merged into `main` as `0c63d8f812d7d2439275e6481c15d12173dae544` (parents `853dc56` and `450f1a2`). This merge commit is the Phase 3A entry baseline. Phase 3A has not started.
+
 1. Phase 2 review and an owner-approved merge of `feat/phase-02`, with the `ci` workflow green on the PR.
 2. **Phase 3A:** detailed engineering review of LMK-ROTATION-PLAN approved by the owner (O-PHASE3A).
 3. **Phase 3B:** Phase 3A merged; owner decisions O-07 and O-08 (required student fields, target-group options, «اولویت ایثارگری» values, subjects per grade, enforcement of the national-ID check digit, year closure, copy and purge rules).
@@ -65,6 +67,27 @@ Also in Phase 3A: the ownership-transfer workflow (gate G-OWNER-TRANSFER, RECOVE
 - PDF and print, the backup/restore UI (Owner-only full backup, O-BACKUP-PERM), and permission-scoped exports as a separate design (Phase 6).
 - The installer, including creation of the "ParvNegar Users" group and the data-folder ACL (Phase 7).
 - Production signing-key ceremony and production licensing operations (commercial-release preparation, O-KEY-DEFER).
+
+## 4a. Mandatory Phase 3A tasks (owner Phase 2 merge prompt §7, 2026-12-04)
+
+Carried forward at the Phase 2 merge. None is implemented. Implementation waits for the separate Phase 3A prompt.
+
+1. **First engineering task:** correct the known backup concurrency test `BackupArchiveTests.Sources_cannot_be_opened_for_writing_while_the_backup_is_written` (TEST-EVIDENCE §8). Replace the timing-dependent coordination with deterministic synchronization. Retries, longer sleeps, test exclusion and weaker assertions are not acceptable fixes.
+2. Detailed redesign of the LMK rotation state machine (LMK-ROTATION-PLAN §10).
+3. Confirmation of the new recovery mechanism before the old recovery path is irreversibly retired.
+4. Crash-safe encrypted database generation switching.
+5. Journal authentication across key generations.
+6. SQLite WAL/SHM isolation, checkpointing and verified replacement.
+7. Audit history verification across key rotation.
+8. Credential re-enrollment for retained delegated accounts.
+9. Rejection of revoked accounts.
+10. A durable license revision floor inside the encrypted database, with a versioned migration.
+11. A dedicated ownership-transfer design and qualification (G-OWNER-TRANSFER), only with the next phase's explicit authorization.
+12. Cross-edition and child-process interruption tests.
+13. Explicit, documented limitations for copied backups, extracted keys and full-disk rollback.
+14. For Phase 5: the distinction between DEK rewrapping and compromise-response re-encryption under fresh keys (§2).
+
+No real student records may be used.
 
 ## 5. Security work carried forward
 

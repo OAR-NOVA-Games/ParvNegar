@@ -131,9 +131,17 @@ GitHub bills included compute as a dollar amount (Free organization: $12 per mon
 | Draft run, new design (run 46712927795) | 57 s wall; quick 37 s + ci-result 14 s, Linux only | 2 Linux minutes = $0.012 |
 | Full run, old design (run 46359957170) | full gate 16 min 27 s; plus Windows hygiene 14 s | about 18 Windows + 2 Linux minutes = $0.192 (32 Linux-minute equivalents) |
 | Full run, new design (run 46713664254) | 12 min 2 s wall; full gate 11 min 5 s, quick 39 s, ci-result 8 s | about 12 Windows + 2 Linux minutes = $0.132 (22 Linux-minute equivalents) |
-| Evidence run (documentation follow-up or post-merge push) | see PHASE-02-REVIEW-FOLLOWUP §20.5 | 2 Linux minutes = $0.012 |
+| Evidence run, documentation push on a ready PR (run 46722715128) | 45 s wall; quick 30 s, full-gate skipped, ci-result 9 s, Linux only | 2 Linux minutes = $0.012 |
+| Evidence run, post-merge push to `main` (run 47301800456, 2026-12-04) | 53 s wall; quick 42 s, full-gate skipped, ci-result 6 s, Linux only | 2 Linux minutes = $0.012 |
 
-**Proposed per-repository target:** 10–15% of the shared allowance, about $1.20–$1.80 per month, which is 200–300 Linux-minute equivalents (owner to confirm). That covers about 6–9 full qualifications plus routine draft runs. A target never skips a required qualification. If it is exceeded, the owner decides.
+**Approved budget (CI-TARGET, 2026-12-04):**
+- Target: **200 Linux-minute equivalents per month**, about 10% of the shared allowance (about $1.20).
+- Warning threshold: **300 Linux-minute equivalents per month**, about 15% (about $1.80).
+- These are planning and reporting targets. They never skip a required qualification, never disable a build/test combination and never authorize additional paid usage.
+- If usage reaches the warning threshold, report it to the owner. The owner decides; the agent does not weaken gates to stay under it.
+- Report usage from measured runner durations. Label any private-repository dollar figure as an estimate (rounding rules above).
+
+The target covers about 6 full qualifications plus routine draft and evidence runs.
 
 ## 8. Not covered by CI (by design; run locally before a merge request)
 

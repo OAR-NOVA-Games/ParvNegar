@@ -575,3 +575,66 @@ Ready for the owner's merge review, not merged.
   - G-OWNER-TRANSFER;
   - the installer ACL setup (Phase 7);
   - Windows 7, 8.1 and 10 runtime evidence (not claimed).
+
+## 21. Approved merge and Phase 2 closure (2026-12-04)
+
+The owner authorized a controlled merge of PR #2 at an exact head (owner Phase 2 merge prompt).
+
+### 21.1 Preflight (read-only, all passed)
+
+- Repository `OAR-NOVA-Games/ParvNegar`; clean working tree.
+- Local and remote `feat/phase-02`: `450f1a2b835850059b25b0ecccc2096566bbc5c3`, equal to the approved head.
+- `main`: `853dc566d0d74fe2ea9ef5ad0a836ba2246cba62`, equal to the reviewed base.
+- PR #2: open, ready for review, base `main`, `MERGEABLE`, merge state `CLEAN`, no auto-merge. It was the only open PR against `main`.
+- Final qualification runs, all `success`:
+  - 46713664254 (`5882367`): quick, full-gate 11 min 7 s, ci-result.
+  - 46719152058 (`01a68e1`): quick, full-gate 16 min 8 s, ci-result.
+  - 46722715128 (`450f1a2`): quick, ci-result; full-gate skipped by evidence.
+- `powershell -NoProfile -File tools/ci/Test-MergeReadiness.ps1 -Pr 2`:
+  `MERGE_READY head=450f1a2b835850059b25b0ecccc2096566bbc5c3 main=853dc566d0d74fe2ea9ef5ad0a836ba2246cba62` (verified full qualification: run 46719152058).
+- `main` was re-read with `git ls-remote` immediately before the merge, and it was unchanged.
+
+### 21.2 Merge
+
+- Command: `gh pr merge 2 --merge --match-head-commit 450f1a2b835850059b25b0ecccc2096566bbc5c3` (normal merge commit; no squash, rebase, force-push or auto-merge).
+- PR #2: **MERGED** at 2026-12-04T08:55:34Z.
+- Merge commit: `0c63d8f812d7d2439275e6481c15d12173dae544`.
+- Parents: `853dc566d0d74fe2ea9ef5ad0a836ba2246cba62` (base) and `450f1a2b835850059b25b0ecccc2096566bbc5c3` (approved head).
+- Tree: `3717633717259f1ba90c4d4338e15590afc46e8b`, identical to the approved head's tree, so `main` contains no unreviewed content. The product source and tests are the ones qualified by runs 46713664254 and 46719152058.
+
+### 21.3 Post-merge CI on `main`
+
+[Run 47301800456](https://github.com/OAR-NOVA-Games/ParvNegar/actions/runs/47301800456) (push, `0c63d8f`). This was the first live run of the post-merge evidence path.
+
+| Job | Runner | Duration | Conclusion |
+|---|---|---|---|
+| quick | Linux | 42 s | success |
+| full-gate | Windows | not started | skipped (by evidence) |
+| ci-result | Linux | 6 s | success |
+
+- Wall time: 53 s.
+- Plan: `mode=evidence`.
+- Aggregate: `quick=success mode=evidence full-gate=skipped evidence_run=46719152058`, `QUALIFICATION_STATE=FULL_VALIDATION_SATISFIED_BY_EVIDENCE`.
+- Evidence reuse worked on `main`. No Windows minutes were used.
+- Estimated private cost: 2 Linux minutes, $0.012. The repository is public, so GitHub billed nothing.
+
+### 21.4 CI budget
+
+Decision CI-TARGET was approved on 2026-12-04: a target of 200 and a warning threshold of 300 Linux-minute equivalents per month (CI-STRATEGY §7). No workflow, gate or build-affecting file changed to record it.
+
+### 21.5 Remaining known issues
+
+- The backup concurrency test race (TEST-EVIDENCE §8). It is accepted as the first Phase 3A task (PHASE-03-PLAN §4a). The test is unchanged.
+- The license revision floor after loss of the binding file (Phase 3A).
+- G-OWNER-TRANSFER (promotion stays disabled).
+- Installer ACL setup (Phase 7).
+- Power-loss durability qualification.
+- Branch protection is not available on GitHub Free for a private repository. The merge check remains procedural (CI-STRATEGY §6).
+
+### 21.6 Platform qualification blockers
+
+Unchanged from §16. Windows 7 SP1, 8.1 and 10, a genuine 32-bit Windows, the 2 GB / dual-core measurement, real DPI scales and a screen-reader pass are **NOT RUN**. Windows 11 WOW64 does not qualify a 32-bit OS.
+
+### 21.7 Phase 3A entry baseline
+
+`main` at `0c63d8f812d7d2439275e6481c15d12173dae544`. The mandatory Phase 3A tasks are in PHASE-03-PLAN §4a. Phase 3A and 3B have not started. Repository visibility, billing, keys, licenses and releases are unchanged.
