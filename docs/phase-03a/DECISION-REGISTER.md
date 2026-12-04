@@ -12,17 +12,17 @@ All earlier decisions stay in force: `docs/phase-01/DECISION-REGISTER.md` and `d
 | P3A-BKTEST | Backup concurrency race is fixed with deterministic synchronization only; no sleeps, retries, exclusions, weaker assertions or KDF changes | **Approved 2026-12-04**; implemented (PHASE-03A-DESIGN §13) | Prompt §6 |
 | CI-TARGET | Unchanged: target 200, warning 300 Linux-minute equivalents per month | Approved 2026-12-04 (Phase 2) | Prompt §21 |
 
-## Proposed at the design gate (owner decision required)
+## Design-gate decisions (approved 2026-12-04 by the owner's design-approval prompt, with the corrections in PHASE-03A-DESIGN §18)
 
-| ID | Question | Recommendation | Status |
-|---|---|---|---|
-| D-3A-01 | Coordinated commit mechanism | Generation directories plus one atomic marker replace (PHASE-03A-DESIGN §2, option C) | **Proposed** |
-| D-3A-02 | Restart rule for "recovery key confirmed, marker not yet replaced" | Roll back (§4.7) | **Proposed** |
-| D-3A-03 | Audit history across generations | Keyless sealed segments; no old audit keys retained (§8, H2) | **Proposed** |
-| D-3A-04 | Delegates after rotation or transfer | Re-enrolment through the existing delegate reset path (§7) | **Proposed** |
-| D-3A-05 | Same-revision license with different signed content | Fail closed into license repair (§9) | **Proposed** |
-| D-3A-06 | Ownership-transfer policies listed in prompt §5 | Approve as listed (§10.1) | **Proposed** (prompt §5 proposes them for approval through the design gate) |
-| D-3A-07 | An existing-delegate recipient also proves their current password | Yes (§10.2) | **Proposed** |
-| D-3A-08 | Re-authentication freshness for rotation and transfer | 2 minutes | **Proposed** |
-| D-3A-09 | Fresh-backup offer after rotation | Minimal owner-only dialog using the existing `BackupArchive`; the full UI stays Phase 6 | **Proposed** |
-| D-3A-10 | Retirement of the previous generation | Delete right after success and the backup offer; no extended retention | **Proposed** |
+| ID | Approved policy | Status |
+|---|---|---|
+| D-3A-01 | Generation directories and one atomic marker publication as the logical commit point (option C). The marker is a locator, plus a guard-key generation witness (§18.1) | **Approved 2026-12-04** |
+| D-3A-02 | Before the marker commit, a restart rolls back (including S3 and S3′). After it, roll forward; never fall back to the old generation | **Approved 2026-12-04** |
+| D-3A-03 | H2 keyless sealed audit segments; no historical LMK or HMAC key retained; canonical encoding, authenticated catalog and bounded retention (§18.7) | **Approved 2026-12-04** |
+| D-3A-04 | Retained active delegates are re-enrolled through the existing reset, temporary-password and mandatory-change flow; permissions kept; old envelopes invalid | **Approved 2026-12-04** |
+| D-3A-05 | The same license revision with different signed content fails closed into restricted license repair. A higher valid revision of the same entitlement is the normal repair | **Approved 2026-12-04** |
+| D-3A-06 | Ownership transfer is authorized for Phase 3A with the policies of prompt §5 (§18.10) | **Approved 2026-12-04** |
+| D-3A-07 | An existing-delegate recipient proves their current password and sets a new one. A new recipient sets credentials personally | **Approved 2026-12-04** |
+| D-3A-08 | Re-authentication at most 2 minutes old at operation start, measured on the monotonic clock and bound to session, installation, operation and intent. It is not a deadline for the native rekey | **Approved 2026-12-04** |
+| D-3A-09 | A minimal Owner-only encrypted backup dialog after a successful rotation or transfer; the full UI stays Phase 6 | **Approved 2026-12-04** |
+| D-3A-10 | No extended retention: retire promptly after the verified commit and the fresh-backup offer (accepting is optional; a failed or declined backup is never shown as success) | **Approved 2026-12-04** |

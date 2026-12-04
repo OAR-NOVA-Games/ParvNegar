@@ -1,6 +1,6 @@
 # Phase 3A detailed design: LMK generations, rotation, ownership transfer, audit generations and license revision floor
 
-Status: **Proposed. Waiting for the owner's design review (Phase 3A prompt §7).** Nothing in §3–§11 is implemented. The only Phase 3A code so far is the deterministic backup-test correction (§13).
+Status: **Approved by the owner on 2026-12-04, with mandatory corrections** (D-3A-01 to D-3A-10, design-approval prompt). The corrections are in **§18 (amendment)**, which supersedes any contradicting text in §1–§17. Superseded passages are marked inline.
 
 - Date: 2026-12-04
 - Baseline: `main` at `9cc5a1ce10c21fbab876718ed4f49c9fb0f53330`
@@ -136,6 +136,8 @@ Notation: G is the active generation, G′ the staging generation and op the ope
 
 ### 4.4 Verification after unlock (every sign-in)
 
+> **Superseded in part by §18.1:** the marker is a locator only. Freshness comes from the generation witness and the authenticated target row.
+
 Sign-in follows the marker, then requires all of the following. Any mismatch → `GenerationMismatch`: fail closed, Persian message, audit event in the pre-unlock journal.
 
 - `installation_info.install_id` = marker install id;
@@ -153,6 +155,8 @@ While OLD-DB holds an open `source` row:
 This keeps the snapshot copied at P2 equal to the source for the whole operation, including across restarts.
 
 ### 4.6 State table (prompt §7 columns)
+
+> **Superseded by §18.3.** That section is the authoritative state table. This table is kept as the reviewed draft: it relied on the source row after the commit, and it let delegates resume at S5.
 
 | State | Authoritative DB | Authoritative envelopes | Valid owner credential | Established recovery | Journal authentication | Permitted operations | Restart rule | Cancel | Lock or sign-out |
 |---|---|---|---|---|---|---|---|---|---|
@@ -176,6 +180,8 @@ This keeps the snapshot copied at P2 equal to the source for the whole operation
 
 ### 4.7 Roll back or roll forward at S3 **[OWNER]**
 
+> **Decided (D-3A-02): roll back** before the marker commit, including S3 and S3′. Roll forward after it. See §18.3.
+
 - **Recommended: roll back.** The commit point is the marker replace (P7), and that is the only rule.
   - S3 lasts one directory rename and one file replace with no user interaction, so the window is very short.
   - Rolling back is always safe: RK_G is still valid, and the UI never showed success.
@@ -185,6 +191,8 @@ This keeps the snapshot copied at P2 equal to the source for the whole operation
   - This adds a second unlock path and a pre-unlock dependency on staging files. Not recommended.
 
 ### 4.8 Cancellation and locks during rotation
+
+> **Superseded by §18.4** (commit admission is the linearization point; no step proceeds after an invalidation that wins the admission race).
 
 - **Cancel** is available in S1 and S2. It rolls back immediately, with the same code path as a restart.
 - **Inactivity, Windows lock or suspend:**
@@ -250,6 +258,8 @@ This keeps the snapshot copied at P2 equal to the source for the whole operation
 
 ### 6.5 Migration (schema 3, `0003_generations_and_license_floor.sql`; migrations 1–2 unchanged)
 
+> **Superseded in part by §18.6.** The legacy generation id is the literal `legacy`, not derived from a hash, and there are additional tables.
+
 | Change | Purpose |
 |---|---|
 | `installation_info` + `generation_id TEXT NOT NULL DEFAULT ''`, `generation_number INTEGER NOT NULL DEFAULT 1`, `license_max_revision INTEGER NOT NULL DEFAULT 0`, `license_payload_sha256 BLOB NULL` | Generation identity (§4.4) and revision floor (§9). Empty `generation_id` is filled at the first schema-3 sign-in (`legacy-` + install id hash prefix, deterministic) |
@@ -286,6 +296,8 @@ This keeps the snapshot copied at P2 equal to the source for the whole operation
 
 ### 8.1 H2 definition
 
+> **Superseded by §18.7:** one global sequence, a binary canonical encoding, an authenticated catalog and bounded descriptor retention.
+
 ```
 h_0     = SHA-256("ParvNegar/v1/audit-segment" ‖ install_id ‖ generation_id ‖ anchor_mac_G)
 h_i     = SHA-256(h_{i-1} ‖ U32BE(len(row_i)) ‖ row_i)      row_i = the canonical body of the HMAC chain (§2 of AUDIT-LOG-FORMAT) ‖ mac_i
@@ -314,6 +326,8 @@ transition event (G′ seq 1 after the seal): kind audit.generation_transition, 
 - **Privacy:** identifiers and outcome codes only, as today. A test scans for the owner password, both recovery codes and canary values.
 
 ## 9. Durable license revision floor
+
+> **Superseded in part by §18.8:** compare-and-set without `<=`, an unknown payload identity after migration, and a restricted repair path.
 
 - **Authoritative floor:** `installation_info.license_max_revision` and `license_payload_sha256` (SHA-256 of the signed payload bytes at that revision). It lives in the encrypted database and never decreases: every update is `UPDATE … WHERE license_max_revision <= $new`.
 - **Sign-in rule (after the credential check, before any session work):**
@@ -506,3 +520,272 @@ T-07 (a former insider with an extracted LMK) becomes **mitigated for data on th
   - license entitlement and revision reconciliation on restore;
   - an offered rotation after any restore.
 - **Never claimed:** secure physical deletion of old ciphertext or keys from SSDs, backups, the page file or snapshots.
+
+## 18. Amendment: approved corrections (2026-12-04)
+
+The owner approved D-3A-01 to D-3A-10 with the corrections in the design-approval prompt §§3–8. This section is normative. It supersedes contradicting text above. No new policy is introduced here.
+
+### 18.1 Generation selection: locator, witness and authority
+
+**Three pieces of evidence, each with a different strength:**
+
+| Evidence | Where | Protected by | Proves |
+|---|---|---|---|
+| Marker `installation.json` (V1 or V2) | `installation/` | Nothing: plaintext | Which directory to try (locator only) |
+| Generation witness `generation-witness.json` | `installation/` | HMAC under a guard-key subkey (DPAPI LocalMachine, label `ParvNegar/v1/guard/generation-witness`) | The highest generation number this Windows installation has committed. No secret, no key material, unlocks nothing |
+| `installation_info` and `rotation_operation` rows | Inside each generation's encrypted database | ChaCha20-Poly1305 page AEAD under that generation's DBK | Install id, generation id and number; operation identity and state |
+
+**Witness format:** canonical JSON with exact keys:
+- `format`: `PARVNEGAR-GENERATION-WITNESS-V1`;
+- `install_id`;
+- `generation_id`;
+- `generation_number`;
+- `op_id` (empty for generation 1);
+- `mac`: hex HMAC-SHA256 over the canonical body without `mac`.
+
+**Selection algorithm (pre-unlock; `GenerationResolver`):**
+1. Read the marker.
+   - V1 (exact keys, as in Phase 2) selects the **legacy** layout: generation id `legacy`, number 1. The V1 marker never needs V2 fields.
+   - V2 selects `generations/<id>`, where id is 32 lowercase hex characters (no dots, separators or `legacy`) and number ≥ 2.
+   - Anything else fails closed (`InvalidInstallation`).
+2. Validate the selected directory:
+   - it must exist;
+   - it and every path component below `installation/` must be real directories, not reparse points;
+   - it must not end in `.staging`.
+3. Read the witness. Treat it as **absent** if it is missing, unparseable, has the wrong install id, or fails the MAC (including when the guard key was re-created after a Windows reinstall).
+4. Compare:
+
+| Witness vs marker | Action |
+|---|---|
+| Absent | Use the marker. After unlock, write the witness from the database (it only ever goes up). Audit `security.failure` (`generation-witness-missing`), except for a legacy generation-1 installation that has never rotated |
+| `W.number > M.number` | **Stale marker.** If `generations/<W.id>` exists and validates (step 2), republish the marker V2 = W (roll forward, never fall back), then continue with W. Otherwise fail closed (`GenerationStale`). Never delete anything |
+| `W.number == M.number` and the ids differ | Fail closed (`GenerationConflict`) |
+| `W.number < M.number` | The marker is ahead (crash between P7 and the witness write). Use the marker; the witness is updated after unlock and verification |
+| Equal | Use the marker |
+
+**After unlock (always), require all of the following; otherwise fail closed with nothing deleted:**
+- `installation_info.install_id` = marker install id;
+- `generation_id` = M.id;
+- `generation_number` = M.number;
+- `generation_number` ≥ W.number when W is present.
+
+**What an attacker can and cannot do (stated, not hidden):**
+- A user with write access to `installation/` but no code running as an administrator or as a member of the data group, which is DPAPI-capable:
+  - can restore an old marker. If the witness is intact, this is detected and repaired by rolling forward.
+  - can delete the witness. Selection then falls back to the marker. That is **indistinguishable from rollback of trusted local state**.
+- A local administrator, or any process able to call DPAPI LocalMachine and write the folder, can forge the witness. **The witness is not tamper-proof.**
+- Holding the old LMK opens only the old generation's files, and only while they still exist.
+- **Residual threat:** within the window between the commit (P7) and the completion of retirement (R6), a writer who reverts the marker *and* removes or forges the witness can make the application select the retired generation again. Mitigations:
+  1. Business operations stay disabled for the whole window (§18.3), so no data diverges.
+  2. The window is bounded by the owner's next sign-in and the backup-offer resolution (D-3A-10). Retirement is the first post-commit action after the offer.
+  3. After R6 the old generation is gone, and a reverted marker fails closed.
+  - A full-folder or disk-image rollback is not detectable (T-05).
+- **Device re-binding after a Windows reinstall:** the guard key is re-created, so the witness reads as absent. Selection follows the marker, recovery and re-binding run against the marker's generation, and the witness is rewritten from the database after the successful recovery. The witness never participates in unlocking.
+
+### 18.2 Commit, durability and filesystem rules
+
+- **Commit point:** P7 publishes marker V2. The new content is written to `installation/.installation.json.<rand>.tmp` with `FileOptions.WriteThrough`, then `Flush(true)` and close. Then `MoveFileExW(tmp, installation.json, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)` through kernel32 P/Invoke. This is the same call on net48 and net10 and is available on Windows 7. It is not a new native dependency.
+- **Ambiguous outcome:** if `MoveFileExW` returns an error, the marker is **re-read**.
+  - It names G′: the commit happened.
+  - It names G: not committed, and the temp file is removed.
+  - It is unreadable or unparseable: fail closed. Nothing is deleted, and a retry re-reads it.
+  - A blind rollback after an uncertain commit never happens.
+- **Same volume:** staging and final generation directories are created under `installation/generations/`, so every rename stays within one directory tree on one volume. A path outside `installation/` is refused.
+- **Order of durable writes:**
+  1. P2 writes the staging database (SQLite `synchronous=FULL`, closed).
+  2. P3 writes the envelopes (write-through and flush).
+  3. P4 writes the pending recovery envelope (write-through).
+  4. P5 is a database transaction.
+  5. P6 is a directory rename `<id>.staging` → `<id>`, using `Directory.Move` (MoveFileEx without write-through). It is followed by `FlushFileBuffers` on a handle to `generations/` opened with `FILE_FLAG_BACKUP_SEMANTICS` (best effort; documented).
+  6. P7 is the marker replace (write-through).
+  7. P7a writes the witness: temp file, write-through, MoveFileExW with write-through.
+  8. P8 is a database transaction in G′.
+- **Not claimed:** atomic visibility and process-crash consistency are tested with kill tests. **Physical power-loss durability is not** (disk caches; a VM hard-reset test is a release gate).
+
+### 18.3 Authoritative state table (replaces §4.6)
+
+Rows:
+- `source` row in G: `op_id`, `kind`, `install_id`, `source_generation_id`/`number`, `target_generation_id`/`number`, `initiator_id`, `recipient_id`, `state = preparing`.
+- `target` row in G′: the same identity columns, `state ∈ {prepared, confirmed, committed, retiring, complete}`, `backup_offer ∈ {pending, accepted, declined, failed}`, and the **source seal**: G's audit head seq and MAC, and the segment final hash. The target row is self-sufficient: after the commit, nothing needs to decrypt G.
+- Agreement of source and target (every identity column) is checked in memory **before** P6, while both databases are open. A mismatch aborts and rolls back.
+
+| State | Marker | Witness | Authoritative | Owner credential | Established recovery | Rows needed | Permitted | Restart rule |
+|---|---|---|---|---|---|---|---|---|
+| S0 | G | G | G | Owner (G) | RK_G | — | All (per role) | — |
+| S1 Preparing (P1–P3) | G | G | G (frozen) | Owner (G) | RK_G | source (G) | Owner sign-in → automatic rollback. Delegates refused | **Roll back:** delete `<G′>.staging` and `<G′>` (exact names from the authenticated source row, validated per §18.5), then the source row |
+| S2 Awaiting confirmation (P4) | G | G | G (frozen) | Owner (G) | RK_G | source | Same | Roll back. The Persian message says the newly shown key is **not valid** and the previously confirmed key stays valid |
+| S3 Confirmed (P5), S3′ (P6 done) | G | G | G (frozen) | Owner (G) | RK_G | source | Same | Roll back (D-3A-02). Same message, shown to the owner or recipient |
+| S4a Committed, witness not yet written (P7 done) | **G′** | G | **G′** | Owner (G′): rotation owner or transfer recipient | **RK′** | target (G′) = confirmed | Owner (G′): maintenance only. Everyone else refused | **Roll forward:** at the next owner sign-in, write the witness and run P8 (`committed`) |
+| S4b P8 done | G′ | G′ | G′ | Owner (G′) | RK′ | target = committed | Owner: maintenance (backup offer). Others refused | Roll forward: offer the backup again (the decision is persisted only once taken) |
+| S5 Retiring (offer resolved) | G′ | G′ | G′ | Owner (G′) | RK′ | target = retiring | Owner: maintenance (retire, retry). Others refused | Roll forward: retire again (idempotent) |
+| S6 Complete | G′ | G′ | G′ | Owner (G′) | RK′ | target = complete | All | — |
+
+- **Recovery in S4–S6:** `RecoverOwner` follows the marker to G′, uses the G′ recovery envelope and lands in the same maintenance state. Recovery with RK_G fails, because G is not selected and is never searched. This holds even when DPAPI is unavailable: recovery plus re-binding work against G′ (§18.1).
+- **Maintenance precedence (no circular prerequisite):** license validity (§18.8, repair allowed) → device re-binding (if needed) → recovery-key confirmation (if `recovery_confirmed = 0`) → post-commit steps (P8, backup offer, retirement) → normal. Each step is reachable from a fresh sign-in by the Owner of the selected generation.
+- **Unknown state** (target row in an unknown state, two target rows, a target whose identity mismatches `installation_info`, a source row without a target directory name): fail closed, nothing deleted.
+
+### 18.4 Lock and commit linearization
+
+- **Admission:** `AdmitCommit(op)` runs under the SessionManager `_gate`. It checks all of:
+  - the session object is the same and the session generation is unchanged;
+  - `_lockRequested == 0`;
+  - the operation id equals the active operation;
+  - the Owner is still the active Owner of G;
+  - the license is valid;
+  - P5 is recorded.
+
+  If all hold, it sets `op.Admitted = true` in the same critical section. **This is the linearization point.**
+- **Lock before admission:** admission fails, and the operation rolls back (S3, then S0).
+- **Lock after admission:** the UI hides immediately. The bounded transition P6 → P7 → P7a → P8-verify finishes with no data exposure, because nothing is shown or returned. The session then ends, and a fresh sign-in is required (P8 always ends the session).
+- Queued UI commands carry the operation id and session token. Any command after invalidation fails `Demand`. `Lock()` never undoes a committed marker.
+- **During native rekey:** cancellation is observed at the next safe point after `hexrekey` returns, and the sensitive UI is hidden at once.
+- **Re-authentication ticket:** single use, bound to (session generation, install id, account id, intent: rotation or transfer, monotonic start). It must be at most 2 minutes old when the operation starts (D-3A-08). It is never persisted. The destructive boundary rechecks session generation, privileges, license and operation id (above). Password and key buffers are wiped on every exit path where practical.
+
+### 18.5 Destructive cleanup rules
+
+A delete happens only with all of the following:
+1. An authenticated row authorizes it:
+   - the source row in the selected G, for rollback of G′;
+   - a target row in the selected G′ with state `retiring`, for retirement of G.
+2. The exact path is derived from that row's generation id:
+   - `legacy` → `installation/{data,accounts,recovery}`;
+   - otherwise → `installation/generations/<id>` or `<id>.staging`.
+3. Every component is a real directory (`FileAttributes.ReparsePoint` absent, checked on each level before descent), and the canonical full path stays under `installation/`.
+4. Only expected entries are deleted:
+   - `data/` may hold `parvnegar.db`, plus `-wal`, `-shm` and `-journal`, plus `parvnegar.db.rekeying` with the same sidecars;
+   - `accounts/` and `recovery/` may hold `<guid>.pnke` and our `.tmp` files;
+   - nothing else.
+
+**Unknown entries are left in place.** Retirement is then reported **incomplete**: the state stays `retiring`, the owner sees a Persian message, and a retry is possible. Complete is recorded only after a re-scan proves the directory is gone.
+
+### 18.6 Schema 3 (migration `0003_generations_and_license_floor.sql`)
+
+- **`installation_info` additions:**
+  - `generation_id TEXT NOT NULL DEFAULT 'legacy'`;
+  - `generation_number INTEGER NOT NULL DEFAULT 1 CHECK (>= 1)`;
+  - `license_max_revision INTEGER NOT NULL DEFAULT 0`;
+  - `license_payload_sha256 BLOB NULL` (32 bytes when present);
+  - `license_floor_state INTEGER NOT NULL DEFAULT 0`: 0 = not yet initialized, 1 = established, 2 = payload identity unknown.
+- **`rotation_operation`** as in §18.3, with CHECK constraints on `kind`, `role`, `state` and `backup_offer`.
+- **`audit_event.generation INTEGER NOT NULL DEFAULT 1`.**
+- **`audit_segment`** and **`audit_catalog`** (§18.7).
+- **Setup** still creates the legacy layout with a V1 marker; the schema becomes 3 through the migration runner. Uninitialized, initialized, malformed and Phase 2 schema-2 installations are covered by tests.
+- **Downgrade:**
+  - Phase 2 binaries refuse schema 3 ("newer than the app") and fail to parse marker V2 (exact keys), so they fail closed before any protected mutation.
+  - A Phase 2 binary with a **restored V1 marker** while `data/` of a retired legacy generation still exists would open that old generation. This is the same residual as §18.1 and is bounded by retirement. It is recorded as a test of what actually happens with real Phase 2 binaries (cross-edition downgrade matrix).
+
+### 18.7 Sealed audit segments (H2, corrected)
+
+- **One global sequence.** `audit_event.seq` stays strictly increasing across generations. `generation` tags each row. The current HMAC chain covers `seq > audit_state.anchor_seq`, exactly as today. Historical rows have `seq ≤ anchor_seq` and keep their stored MACs.
+- **Existing HMAC encoding unchanged** (`␟`-separated, U+0000 for null). To remove ambiguity for new rows, `Append` replaces U+0000 and U+001F inside field values with U+FFFD. Existing rows still verify under their historical encoding.
+- **Keyless canonical encoding `PNAS1`** (big-endian):
+  - `str` = `u32 len ‖ UTF-8`; a null is `u32 0xFFFFFFFF`;
+  - `row` = `"PNAS1" ‖ u64 seq ‖ u64 generation ‖ str utc ‖ str kind ‖ str actor ‖ str subject ‖ str outcome ‖ str detail ‖ str source ‖ u32 32 ‖ mac`;
+  - `h_0` = `SHA-256("ParvNegar/v1/audit-segment/h0" ‖ str install_id ‖ str generation_id ‖ u64 generation_number ‖ str op_id ‖ u64 first_seq)`;
+  - `h_i` = `SHA-256(h_{i-1} ‖ row_i)`.
+- **Sealing (inside P3, in G′):**
+  1. Verify G's current HMAC chain under AUK_G. **If it fails, the rotation stops before P3 and rolls back**: corrupt history is never sealed.
+  2. Insert `audit_segment(generation, generation_id, op_id, first_seq, last_seq, final_hash, sealed_head_mac, anchor_seq, anchor_hash)`, where the immutable part is everything except `anchor_*`.
+  3. Set `audit_state.anchor_seq = last_seq` and `anchor_mac = SHA-256("ParvNegar/v1/audit-transition" ‖ descriptor_immutable)`.
+  4. Append `audit.generation_transition` as the first event of G′, under AUK_G′, with detail `final_hash ‖ source and target ids ‖ op_id`.
+- **Authenticated catalog (`audit_catalog`, single row):**
+  - `base_hash` is a running SHA-256 fold of every descriptor ever dropped; `dropped_count` counts them.
+  - `state_mac` = `HMAC(AUK_current, "ParvNegar/v1/audit-catalog" ‖ install_id ‖ current generation id and number ‖ audit_state.anchor_seq ‖ anchor_mac ‖ base_hash ‖ dropped_count ‖ for each retained segment ordered by generation: immutable descriptor ‖ anchor_seq ‖ anchor_hash)`.
+  - It is recomputed in every transaction that seals, prunes or drops. This detects a missing whole segment, changed descriptors, changed pruning anchors and cross-generation substitution, by anyone without the current LMK.
+- **Pruning (bounded):**
+  - At most 50,000 retained events in total, oldest first.
+  - Deleting rows of a historical segment moves its `anchor_seq` and `anchor_hash` (the keyless hash at the deleted point) in the same transaction.
+  - At most **16 retained segment descriptors**. When a 17th would be added, the oldest descriptor's remaining events are pruned and its descriptor is folded into `base_hash`.
+  - Metadata is therefore bounded: 16 descriptors plus one catalog row.
+- **Verification reports:**
+  - current chain: intact or first bad seq;
+  - each retained segment: rows verified, or first bad seq;
+  - catalog intact;
+  - counts of pruned events and dropped segments.
+
+  Pruned or dropped history is reported as pruned, **never as verified**.
+- **Limits (stated):**
+  - A holder of the current LMK can rewrite everything consistently.
+  - A holder of an old audit key could forge old events **before** that generation was sealed.
+  - A seal attests that the chain verified at sealing time; it is not a re-verification of the original HMACs.
+  - A full rollback is not detected.
+  - No non-repudiation.
+
+### 18.8 License revision floor and repair (corrected)
+
+- **Identity:** `payload_sha256` = SHA-256 of the signed artifact's **canonical payload bytes** (`SignedArtifact` payload), not the signature encoding.
+- **Compare-and-set** (one statement, inside a transaction): set `license_max_revision = $rev`, `license_payload_sha256 = $hash`, `license_floor_state = 1` when:
+  - `$rev > license_max_revision`, or
+  - `$rev = license_max_revision` and `license_floor_state = 1` and `license_payload_sha256 = $hash` (no change).
+
+  Same revision with a different hash leaves the row unchanged and returns **conflict**. With state 2 (unknown), the same revision cannot establish identity; only a higher revision repairs it.
+- **Migration** at the first schema-3 sign-in (`license_floor_state = 0`):
+  - `rev_inst` = the installed license's revision, if it verifies (signature, product, edition, hardware) and has the database `license_id`;
+  - `rev_anchor` = the anchor's `max_revision`, if the MAC verifies and its `license_id` matches.
+  - `floor = max(rev_inst, rev_anchor)`.
+  - If `rev_inst == floor`, store `(floor, hash(installed), state 1)`. Otherwise store `(floor, NULL, state 2)`, which means **repair is required**.
+  - Never pair a revision with another revision's hash. An invalid signature, wrong entitlement or untrusted anchor counts as no proof. A floor lost before migration cannot be reconstructed.
+- **Gate at sign-in** (after credentials, before any business work):
+  - foreign entitlement → `LicenseInvalid` (unchanged);
+  - floor state 2, or revision < floor, or same revision with a different hash → **LicenseRepairRequired**;
+  - revision > floor → advance the floor in the sign-in transaction.
+- **Staging** (`license/license.pnlic.pending`):
+  - Pre-unlock imports into an **initialized** installation are **staged**: the pending file is written; the valid installed file is never overwritten before the database floor accepts the candidate.
+  - Signed-in imports also go through pending, then the CAS transaction, then the replace.
+  - The pending candidate must verify (signature, product, edition, hardware) and match the database entitlement. Otherwise it is deleted and audited.
+- **Sign-in gate exception (narrow):** Login is allowed when the installed license is missing, invalid, superseded or wrong-device, **if a pending candidate verifies for this hardware and product**. After the credential check:
+  - the Owner lands in `LicenseRepairRequired`, unless the candidate passes the CAS, in which case it is promoted and sign-in continues;
+  - a delegate is refused unless the candidate passes the CAS and is promoted (normal advancement, not repair).
+- **`LicenseRepairRequired` permits only:** importing a license (CAS, publish), reading the license and floor status, and signing out. No `Run`, no business permission and no arbitrary SQL.
+- **Recovery:** `RecoverOwner` also accepts the pending-candidate exception, so a reinstall with a reissued license works: re-binding, then the repair state, then promotion. Recovery does not bypass licensing; it lands in the same gate.
+- **Restart after the CAS but before the replace:** at the next sign-in, a pending file whose revision and hash equal the floor is promoted. A pending file that does not match is deleted, and the installed file stays.
+
+### 18.9 Backup offer and retirement (corrected)
+
+- P8 ends the session. The offer runs only after a **fresh sign-in** to G′ by G′'s Owner: the rotation owner, or the transfer recipient. The outgoing owner has no G′ envelope.
+- **Decision persisted** in the target row: `pending`, `accepted` (archive created and verified by test restore), `declined` (explicit), or `failed` (with an explicit continue). Retirement starts only after the decision is persisted.
+- **Persian texts:**
+  - Declining states that the Owner then relies on the confirmed recovery key and on existing backups, and that old backups contain the previous generation's data and key.
+  - A failure says so; it never says "backup created".
+- **Archive layout v2** (PNBK v1 wire format unchanged):
+  - `meta/layout.json`: canonical JSON with `format` `PARVNEGAR-BACKUP-LAYOUT-V2`, `install_id`, `generation_id`, `generation_number`, `schema_version`, `created_at`. It is a non-secret entry supplied from memory through a new `BackupEntrySource.FromBytes`.
+  - `database/parvnegar.db`: the active generation's database after `wal_checkpoint(TRUNCATE)`, with the session connection closed for the copy.
+  - `keys/lmk`: memory-only key entry.
+  - **Excluded:** licenses, device secrets, envelopes, retired or staging generations, rotation journals, temp files.
+- **The minimal dialog verifies the archive** before reporting success: it restores to a temporary staging folder, opens the database with the restored key, and checks the generation identity and content digest. The staging folder is deleted afterwards.
+- **A backup failure never rolls back the commit,** and never deletes the active generation.
+
+### 18.10 Ownership transfer (corrected, D-3A-06/07)
+
+- The recipient is an existing **active delegate** or a **new account**. The recipient may not be:
+  - the outgoing Owner;
+  - disabled, deleted or unknown;
+  - a duplicate username.
+- An existing delegate proves their current password through the normal envelope unwrap. This is throttled with the same keys as Login, and checked against the current active account record. There is no privileged bypass.
+- **In G′:**
+  - the recipient becomes Owner with a new envelope;
+  - the outgoing Owner is disabled with no envelope;
+  - other active delegates are re-enrolled (no envelope, must change password, permissions kept);
+  - the owner count is checked to be exactly 1 inside the transaction.
+
+  A migration or restart never produces 0 or 2 active Owners: G keeps exactly one before the commit, and G′ exactly one after it.
+- The same coordinator and commit protocol as rotation, with `kind = transfer`. There is no second protocol.
+
+### 18.11 Snapshot freeze
+
+P1 freezes G. Until rollback or retirement, only these may mutate G:
+- the P1 transaction itself;
+- the rollback transaction that deletes the source row;
+- the audit events of the frozen-sign-in path that the rollback writes.
+
+Frozen means all of these are refused or deferred:
+- license import into the database (`LicenseRepairRequired` is unavailable in a frozen G until rollback completes);
+- pre-unlock journal import (deferred to after rollback);
+- migrations (G is already schema 3);
+- account changes, recovery-key rotation and any `Run`.
+
+The audit head used for sealing is read after P1 commits, so the `rotation.begin` event is inside the sealed segment. Exactly one begin event is written.
+
+### 18.12 Implementation status
+
+Implemented in the commits after this amendment. The test mapping is in TEST-EVIDENCE §3 and later sections.
