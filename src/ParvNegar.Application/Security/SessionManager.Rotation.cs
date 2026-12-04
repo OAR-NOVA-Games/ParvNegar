@@ -530,8 +530,10 @@ namespace ParvNegar.Application.Security
             try
             {
                 // P6: the staged directory gets its final name (still unselected).
+                // Directory rename (MoveFileEx without write-through). No directory flush is issued: process-crash
+                // consistency relies on NTFS metadata journaling; power-loss durability is not claimed (ARCHITECTURE §3).
+                // Every file inside was written write-through or by SQLite (synchronous=FULL) and closed before this point.
                 Directory.Move(op.Staging.Dir, op.Final.Dir);
-                FlushDirectory(Generations.GenerationsDir(_paths));
                 FaultPoints.Hit(FaultPoints.RotationAfterStagingRename);
                 // P7: commit point. A failed replace is never assumed either way: the marker is read back.
                 var oldMarker = InstallationMarker.Read(_paths.MarkerFile);
@@ -594,12 +596,6 @@ namespace ParvNegar.Application.Security
             }
             RaiseChanged();
             return RotationOutcome.Of(result);
-        }
-
-        private static void FlushDirectory(string dir)
-        {
-            // Best effort (documented): NTFS journals the rename; FlushFileBuffers on a directory handle is not available
-            // through the .NET API on both runtimes without new native code, so durability is not claimed beyond that.
         }
 
         // ------------------------------------------------------------------ cancel and abort (before admission)
