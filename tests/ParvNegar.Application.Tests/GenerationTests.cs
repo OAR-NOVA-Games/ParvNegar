@@ -271,6 +271,54 @@ namespace ParvNegar.Application.Tests
         }
 
         [Fact]
+        public void Windows_reinstall_on_a_rotated_generation_recovers_with_the_current_key_and_rewrites_the_witness()
+        {
+            using (var h = new Harness().Setup())
+            {
+                Gen.Seed(h, 5);
+                var before = Gen.Students(h);
+                var code = Gen.Rotate(h);
+                Gen.Finish(h);
+                h.Sm.Lock(LockReason.Logout);
+                h.Dpapi.MachineKey = CryptoRandom.Bytes(32); // Windows reinstalled: device secret and guard key unreadable
+                h.Restart();
+                Assert.Equal(AppState.RecoveryRequired, h.Sm.State);
+                Assert.Equal(AuthResult.Throttled, h.Sm.RecoverOwner(Harness.Owner, h.RecoveryCode, "first attempt after reinstall 1405 ok").Result); // one maximum wait (RECOVERY-POLICY §4)
+                h.Clock.Advance(TimeSpan.FromSeconds(LoginThrottle.MaxDelaySeconds + 1));
+                Assert.Equal(AuthResult.InvalidCredentials, h.Sm.RecoverOwner(Harness.Owner, h.RecoveryCode, "old generation key after reinstall 1405").Result);
+                h.Clock.Advance(TimeSpan.FromMinutes(11));
+                var rec = h.Sm.RecoverOwner(Harness.Owner, code, "recovered after reinstall password 1405");
+                Assert.True(rec.Ok, rec.Result.ToString());
+                Assert.True(h.Sm.ConfirmRecoveryKeySaved(Gen.Last(rec.RecoveryKeyCode)));
+                Assert.Equal(AppState.Authenticated, h.Sm.State);
+                Assert.Equal(before, Gen.Students(h));
+                var w = GenerationWitness.Read(h.Paths, new GuardKey(h.Paths, h.Dpapi), Gen.Marker(h).InstallId);
+                Assert.Equal(2, w.GenerationNumber);
+            }
+        }
+
+        [Fact]
+        public void Windows_reinstall_during_post_commit_maintenance_recovers_into_maintenance()
+        {
+            using (var h = new Harness().Setup())
+            {
+                var code = Gen.Rotate(h); // committed; backup offer and retirement outstanding
+                h.Dpapi.MachineKey = CryptoRandom.Bytes(32);
+                h.Restart();
+                Assert.Equal(AppState.RecoveryRequired, h.Sm.State);
+                Assert.Equal(AuthResult.Throttled, h.Sm.RecoverOwner(Harness.Owner, h.RecoveryCode, "first attempt after reinstall 1405 ok").Result); // one maximum wait (RECOVERY-POLICY §4)
+                h.Clock.Advance(TimeSpan.FromSeconds(LoginThrottle.MaxDelaySeconds + 1));
+                var rec = h.Sm.RecoverOwner(Harness.Owner, code, "recovered during maintenance 1405 ok");
+                Assert.True(rec.Ok, rec.Result.ToString());
+                Assert.True(h.Sm.ConfirmRecoveryKeySaved(Gen.Last(rec.RecoveryKeyCode)));
+                Assert.Equal(AppState.SecurityMaintenance, h.Sm.State);
+                Assert.True(h.Sm.DeclineFreshBackup(h.Sm.Token));
+                Assert.Equal(AppState.Authenticated, h.Sm.State);
+                Assert.False(Directory.Exists(h.Paths.Installed.DataDir));
+            }
+        }
+
+        [Fact]
         public void Rotation_requires_a_confirmed_recovery_key()
         {
             using (var h = new Harness().Setup(confirmRecovery: false))
@@ -845,6 +893,43 @@ namespace ParvNegar.Application.Tests
                 Assert.True(h.Sm.Login(Harness.Owner, Harness.OwnerPassword).Ok);
                 Assert.Equal(AppState.Authenticated, h.Sm.State);
                 Assert.Equal(reissue, File.ReadAllBytes(h.Paths.LicenseFile));
+            }
+        }
+
+        [Fact]
+        public void A_foreign_license_left_pending_never_replaces_the_working_license()
+        {
+            using (var h = new Harness().Setup())
+            {
+                h.Sm.GenerateActivationRequest(out var req);
+                h.Sm.Lock(LockReason.Logout);
+                File.Delete(LicenseBinding.PathFor(h.Paths));
+                File.WriteAllBytes(h.Paths.LicenseFile + ".pending", h.Issuer.License(req, Guid.NewGuid())); // planted by hand
+                h.Restart();
+                Assert.True(h.Sm.Login(Harness.Owner, Harness.OwnerPassword).Ok);
+                Assert.Equal(AppState.Authenticated, h.Sm.State);
+                Assert.Equal(h.LicenseFile, File.ReadAllBytes(h.Paths.LicenseFile));
+                Assert.False(File.Exists(h.Paths.LicenseFile + ".pending"));
+            }
+        }
+
+        [Fact]
+        public void Owner_recovery_with_a_wrong_device_license_and_a_pending_reissue_promotes_the_reissue()
+        {
+            using (var h = new Harness().Setup())
+            {
+                var (id, _) = Entitlement(h);
+                h.Sm.Lock(LockReason.Logout);
+                h.Signals.Smbios = "replaced-board-0002"; h.Signals.Disk = "replaced-disk-0002";
+                h.Restart();
+                Assert.Equal(AuthResult.LicenseInvalid, h.Sm.RecoverOwner(Harness.Owner, h.RecoveryCode, "recovery needs a license 1405 ok").Result);
+                h.Sm.GenerateActivationRequest(out var req2);
+                var reissue = h.Issuer.License(req2, id, 2);
+                Assert.True(h.Sm.ImportLicense(reissue).Staged);
+                var rec = h.Sm.RecoverOwner(Harness.Owner, h.RecoveryCode, "recovered with the reissue 1405 ok");
+                Assert.True(rec.Ok, rec.Result.ToString());
+                Assert.Equal(reissue, File.ReadAllBytes(h.Paths.LicenseFile));
+                Assert.Equal(AppState.RecoveryKeyConfirmationRequired, h.Sm.State);
             }
         }
 

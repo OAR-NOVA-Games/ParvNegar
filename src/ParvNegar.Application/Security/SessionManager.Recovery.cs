@@ -107,7 +107,7 @@ namespace ParvNegar.Application.Security
                     {
                         // An interrupted, uncommitted operation is rolled back before the recovered password is written.
                         finish = RollbackIfFrozen(session, res);
-                        if (finish != AuthResult.Success && finish != AuthResult.InterruptedOperationRolledBack) throw new InvalidOperationException("rollback blocked");
+                        if (finish != AuthResult.Success && finish != AuthResult.InterruptedOperationRolledBack) throw new RollbackBlockedException(finish);
                         if (rebind) device = RebindDevice(session, marker.InstallId, pw);
                         else ReplaceEnvelope(session, owner, pw, device, mustChange: false, AuditKinds.Recovery, owner.Id, recoveryKeyUsed: true);
                         FaultPoints.Hit(FaultPoints.RecoveryAfterPasswordCommit);
@@ -118,6 +118,13 @@ namespace ParvNegar.Application.Security
                         session.RecoveryKeyPendingConfirmation = true;
                         newCode = IssuePendingRecoveryKey(session);
                         _state = ComputeState();
+                    }
+                    catch (RollbackBlockedException blocked)
+                    {
+                        // Ambiguous or incomplete rollback (§18.3): fail closed, nothing written, nothing deleted.
+                        EndSession(LockReason.Explicit, raise: false);
+                        _state = ComputeState();
+                        finish = blocked.Result;
                     }
                     catch (LicenseGateException)
                     {
@@ -135,6 +142,7 @@ namespace ParvNegar.Application.Security
                 }
                 Bytes.Wipe(device);
                 if (finish == AuthResult.LicenseInvalid) { Refresh(); return AuthOutcome.Of(AuthResult.LicenseInvalid); }
+                if (newCode == null) { RaiseChanged(); return AuthOutcome.Of(finish); }
                 FaultPoints.Hit(FaultPoints.RecoveryKeyBeforePresentation);
                 RaiseChanged();
                 return new AuthOutcome { Result = AuthResult.Success, RecoveryKeyCode = newCode };
@@ -143,6 +151,12 @@ namespace ParvNegar.Application.Security
         }
 
         private sealed class LicenseGateException : Exception { }
+
+        private sealed class RollbackBlockedException : Exception
+        {
+            public RollbackBlockedException(AuthResult r) { Result = r; }
+            public AuthResult Result { get; }
+        }
 
         private AuthOutcome RecoveryFailed(string why)
         {

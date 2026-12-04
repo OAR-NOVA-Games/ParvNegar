@@ -170,6 +170,32 @@ namespace ParvNegar.Application.Tests
             }
         }
 
+        /// <summary>
+        /// S3′ (final-name target renamed, marker not replaced) followed by a Windows reinstall: the witness is
+        /// unreadable, so a commit cannot be ruled out. Sign-in and recovery fail closed and both generations are kept.
+        /// This is the documented recovery blocker (PHASE-03A-REPORT §8): no automatic selection, no deletion.
+        /// </summary>
+        [Fact]
+        public void Interrupted_after_the_staging_rename_and_then_reinstalled_fails_closed_and_keeps_both_generations()
+        {
+            using (var h = new Harness().Setup())
+            {
+                var k0 = h.RecoveryCode;
+                var r = Child.Run(h, "lmk-rotate", FaultPoints.RotationAfterStagingRename, Owner());
+                Assert.True(r.Killed(FaultPoints.RotationAfterStagingRename), r.Log);
+                h.Sm.Dispose();
+                h.Dpapi.MachineKey = CryptoRandom.Bytes(32);
+                h.Sm = h.NewManager();
+                Assert.Equal(AppState.RecoveryRequired, h.Sm.State);
+                Assert.Equal(AuthResult.Throttled, h.Sm.RecoverOwner(Harness.Owner, h.RecoveryCode, "first attempt after reinstall 1405 ok").Result); // one maximum wait (RECOVERY-POLICY §4)
+                h.Clock.Advance(TimeSpan.FromSeconds(LoginThrottle.MaxDelaySeconds + 1));
+                Assert.Equal(AuthResult.GenerationInvalid, h.Sm.RecoverOwner(Harness.Owner, k0, "old key after reinstall 1405 ok").Result);
+                Assert.True(Gen.Marker(h).IsLegacy);
+                Assert.Single(Gen.GenerationDirs(h)); // the confirmed target is kept
+                Assert.True(Directory.Exists(h.Paths.Installed.DataDir)); // the source is kept
+            }
+        }
+
         [Theory]
         [InlineData(FaultPoints.RotationAfterStagingCommit, false)]
         [InlineData(FaultPoints.RotationAfterConfirm, false)]
