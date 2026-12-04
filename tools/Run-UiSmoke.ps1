@@ -32,6 +32,10 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path "$OutDir\request.pnreq")) { throw "pre
 
 & $issuer.FullName issue --request "$OutDir\request.pnreq" --key $key --passphrase-file $pass --customer-ref ui-smoke-synthetic --out "$OutDir\license.pnlic" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "issue failed" }
+# Reissue (same license id, revision 2) for the end-to-end license-repair scenario (Phase 3A).
+$payload = (& $issuer.FullName inspect "$OutDir\license.pnlic" | Select-Object -Last 1) | ConvertFrom-Json
+& $issuer.FullName issue --request "$OutDir\request.pnreq" --key $key --passphrase-file $pass --customer-ref ui-smoke-synthetic --license-id $payload.license_id --revision 2 --out "$OutDir\license-r2.pnlic" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "reissue failed" }
 $prov = & $issuer.FullName issue-provisioning --license "$OutDir\license.pnlic" --key $key --passphrase-file $pass --owner-username owner.synthetic --out "$OutDir\owner.pnprov"
 if ($LASTEXITCODE -ne 0) { throw "issue-provisioning failed" }
 # The bootstrap code is the last output line; synthetic installation only.

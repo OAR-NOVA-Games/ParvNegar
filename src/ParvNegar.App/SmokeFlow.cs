@@ -160,9 +160,28 @@ namespace ParvNegar.App
                     ((WorkspacePageViewModel)shell.Page).SecurityCommand.Execute(null);
                     ((SecurityViewModel)((WorkspacePageViewModel)shell.Page).Section).TransferCommand.Execute(null);
                 });
-                Step("29-license-repair-page", () => { ((RotationPageViewModel)shell.Page).CancelCommand.Execute(null); shell.Show(new LicenseRepairPageViewModel(shell)); });
-                report.AppendLine("note	29-license-repair-page	page rendered directly for evidence; the repair state itself is qualified by LicenseFloorTests");
-                Step("30-logout", () => sm.Lock(LockReason.Logout));
+                // End-to-end license repair: revision 2 is accepted (floor 2), then the anchor is lost and the older
+                // revision 1 is copied back by hand. The Owner signs in and lands in the restricted repair state.
+                Step("29-license-repair-state", () =>
+                {
+                    ((RotationPageViewModel)shell.Page).CancelCommand.Execute(null);
+                    var r2 = File.ReadAllBytes(Path.Combine(dir, "license-r2.pnlic"));
+                    if (!sm.ImportLicense(r2).IsValid) throw new InvalidOperationException("revision 2 refused");
+                    sm.Lock(LockReason.Logout);
+                    Pump();
+                    File.Delete(LicenseBinding.PathFor(sm.Paths));
+                    File.WriteAllBytes(sm.Paths.LicenseFile, File.ReadAllBytes(Path.Combine(dir, "license.pnlic")));
+                    sm.Refresh();
+                    shell.NavigateForState();
+                    var l = (LoginPageViewModel)shell.Page; l.Username = "owner.synthetic"; l.Submit(SyntheticOwnerPassword);
+                    if (!(shell.Page is LicenseRepairPageViewModel)) throw new InvalidOperationException("expected the license repair page, got " + shell.Page?.GetType().Name);
+                    bool refused;
+                    try { sm.Run(sm.Token, Permissions.StudentView, (c, t, a) => 0); refused = false; } catch (UnauthorizedOperationException) { refused = true; }
+                    report.AppendLine("check	29-license-repair-state	protected access refused=" + refused + "	state=" + sm.State);
+                    if (!refused) throw new InvalidOperationException("protected access in repair state");
+                });
+                Step("30-license-repaired", () => ((LicenseRepairPageViewModel)shell.Page).ImportBytes(File.ReadAllBytes(Path.Combine(dir, "license-r2.pnlic"))));
+                Step("31-logout", () => sm.Lock(LockReason.Logout));
 
                 // Evidence that protected data is gone after lock.
                 report.AppendLine("after_lock_session\t" + sm.HasSession);
