@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Phase 3A downgrade qualification: real Phase 2 binaries (built from the reviewed Phase 2 merge by
+       tools/Run-DowngradeCheck.ps1) against Phase 3A installations. Not part of test.ps1: it needs the old build. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ParvNegar.Application\ParvNegar.Application.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\ParvNegar.Application.Tests\Harness.cs" Link="Harness.cs" />
+  </ItemGroup>
+</Project>
