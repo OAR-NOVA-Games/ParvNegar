@@ -647,6 +647,95 @@ namespace ParvNegar.Application.Tests
             return (Guid.ParseExact(claims.LicenseId, "D"), req);
         }
 
+        /// <summary>Makes the installation look like a Phase 2 database just migrated to schema 3 (floor not yet initialized).</summary>
+        private static void AsMigratedSchema2(Harness h)
+            => h.Sm.Run(h.Sm.Token, Permissions.StudentView, (c, tx, a) => AccountStore.Exec(c, tx, "UPDATE installation_info SET license_max_revision=0, license_payload_sha256=NULL, license_floor_state=0 WHERE id=1;"));
+
+        private static string Floor(Harness h) => h.Sm.Run(h.Sm.Token, Permissions.StudentView, (c, tx, a) =>
+        {
+            var g = GenerationStore.Read(c, tx);
+            return g.LicenseMaxRevision + "/" + g.LicenseFloorState + "/" + (g.LicensePayloadSha256 == null ? "null" : "hash");
+        });
+
+        [Theory]
+        // installed revision, anchor revision (0 = no anchor), expected floor/state, expected state after sign-in
+        [InlineData(2, 0, "2/1/hash", AppState.Authenticated)]   // installed only
+        [InlineData(2, 2, "2/1/hash", AppState.Authenticated)]   // equal evidence: installed payload identity known
+        [InlineData(3, 2, "3/1/hash", AppState.Authenticated)]   // installed higher than the anchor
+        [InlineData(2, 4, "4/2/null", AppState.LicenseRepairRequired)] // anchor proves a higher floor; its payload is unknown
+        public void Migration_initializes_the_floor_from_trusted_evidence_only(long installed, long anchor, string expected, AppState state)
+        {
+            using (var h = new Harness().Setup())
+            {
+                var (id, req) = Entitlement(h);
+                var lic = h.Issuer.License(req, id, installed);
+                Assert.True(h.Sm.ImportLicense(lic).IsValid);
+                AsMigratedSchema2(h);
+                h.Sm.Lock(LockReason.Logout);
+                if (anchor == 0) File.Delete(LicenseBinding.PathFor(h.Paths));
+                else
+                {
+                    var m = Gen.Marker(h);
+                    new LicenseBinding { InstallId = m.InstallId, LicenseId = id, MaxRevision = anchor }.Write(h.Paths, new GuardKey(h.Paths, h.Dpapi));
+                }
+                File.WriteAllBytes(h.Paths.LicenseFile, lic);
+                h.Restart();
+                if (state == AppState.LicenseRepairRequired) Assert.Equal(LicenseStatus.Superseded, h.Sm.License.Status); // the anchor already refuses it pre-unlock
+                if (state == AppState.LicenseRepairRequired) { Assert.True(h.Sm.ImportLicense(h.Issuer.License(req, id, anchor + 1)).Staged); }
+                Assert.True(h.Sm.Login(Harness.Owner, Harness.OwnerPassword).Ok);
+                if (state == AppState.LicenseRepairRequired)
+                {
+                    // The higher revision repaired it immediately (pending promoted after the floor accepted it).
+                    Assert.Equal(AppState.Authenticated, h.Sm.State);
+                    Assert.Equal((anchor + 1) + "/1/hash", Floor(h));
+                }
+                else
+                {
+                    Assert.Equal(state, h.Sm.State);
+                    Assert.Equal(expected, Floor(h));
+                }
+            }
+        }
+
+        [Fact]
+        public void Migration_with_a_higher_anchor_and_no_better_license_stays_in_owner_only_repair()
+        {
+            using (var h = new Harness().Setup())
+            {
+                var (id, req) = Entitlement(h);
+                var r2 = h.Issuer.License(req, id, 2);
+                Assert.True(h.Sm.ImportLicense(r2).IsValid);
+                AsMigratedSchema2(h);
+                h.Sm.Lock(LockReason.Logout);
+                File.Delete(LicenseBinding.PathFor(h.Paths));
+                h.Restart();
+                // Floor initialized from the installed license (2, known). Then the anchor is gone and nothing else changes.
+                Assert.True(h.Sm.Login(Harness.Owner, Harness.OwnerPassword).Ok);
+                Assert.Equal("2/1/hash", Floor(h));
+                // Same revision, different signed content, after migration: conflict, fail closed.
+                Assert.Equal(LicenseStatus.Conflict, h.Sm.ImportLicense(h.Issuer.License(req, id, 2, "school-0001-conflict")).Status);
+                Assert.Equal(r2, File.ReadAllBytes(h.Paths.LicenseFile));
+            }
+        }
+
+        [Fact]
+        public void An_untrusted_anchor_is_no_evidence()
+        {
+            using (var h = new Harness().Setup())
+            {
+                var (id, req) = Entitlement(h);
+                AsMigratedSchema2(h);
+                h.Sm.Lock(LockReason.Logout);
+                // An anchor with a forged MAC (wrong key) claiming revision 9 is ignored: the floor comes from the installed license.
+                var m = Gen.Marker(h);
+                var otherGuard = new GuardKey(new InstallationPaths(Path.Combine(h.Dir.Path, "elsewhere")), new FakeDpapi());
+                new LicenseBinding { InstallId = m.InstallId, LicenseId = id, MaxRevision = 9 }.Write(h.Paths, otherGuard);
+                h.Restart();
+                Assert.True(h.Sm.Login(Harness.Owner, Harness.OwnerPassword).Ok);
+                Assert.Equal("1/1/hash", Floor(h));
+            }
+        }
+
         [Fact]
         public void Signed_in_imports_advance_the_floor_refuse_lower_and_conflicting_same_revision_content()
         {
