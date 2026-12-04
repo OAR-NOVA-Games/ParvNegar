@@ -94,6 +94,15 @@ namespace ParvNegar.Storage
         }
     }
 
+    /// <summary>Points inside <see cref="BackupArchive.Create(string, IReadOnlyList{BackupEntrySource}, byte[], int, Argon2idParameters)"/> that tests can observe.</summary>
+    internal enum BackupCreateStage
+    {
+        /// <summary>Every file source is open with FileShare.Read; nothing has been hashed or written yet.</summary>
+        SourcesOpened,
+        /// <summary>The complete partial archive is flushed and closed; sources are still open; not yet renamed.</summary>
+        PartialWritten,
+    }
+
     public sealed class BackupLimits
     {
         public int MaxSchemaVersion { get; set; } = int.MaxValue;
@@ -129,6 +138,14 @@ namespace ParvNegar.Storage
         };
 
         public static void Create(string archivePath, IReadOnlyList<BackupEntrySource> entries, byte[] passphraseUtf8, int schemaVersion, Argon2idParameters p)
+            => Create(archivePath, entries, passphraseUtf8, schemaVersion, p, null);
+
+        /// <summary>
+        /// Test-only overload. <paramref name="stageReached"/> runs synchronously on the calling thread at
+        /// each <see cref="BackupCreateStage"/>; an exception it throws aborts Create like any other failure.
+        /// Internal (Storage.Tests only): no configuration or command-line option can reach it.
+        /// </summary>
+        internal static void Create(string archivePath, IReadOnlyList<BackupEntrySource> entries, byte[] passphraseUtf8, int schemaVersion, Argon2idParameters p, Action<BackupCreateStage> stageReached)
         {
             if (passphraseUtf8 == null || passphraseUtf8.Length == 0) throw new ArgumentException("Passphrase required.", nameof(passphraseUtf8));
             if (entries == null) throw new ArgumentNullException(nameof(entries));
@@ -157,6 +174,7 @@ namespace ParvNegar.Storage
                     streams.Add(e.IsKeyMaterial
                         ? (Stream)new MemoryStream(e.KeyMaterial, false)
                         : new FileStream(e.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read));
+                stageReached?.Invoke(BackupCreateStage.SourcesOpened);
                 var manifest = new List<BackupManifestEntry>(entries.Count);
                 for (int i = 0; i < entries.Count; i++)
                 {
@@ -205,6 +223,7 @@ namespace ParvNegar.Storage
                         }
                     fs.Flush(true);
                 }
+                stageReached?.Invoke(BackupCreateStage.PartialWritten);
                 File.Move(partial, archivePath);
                 partial = null;
             }
