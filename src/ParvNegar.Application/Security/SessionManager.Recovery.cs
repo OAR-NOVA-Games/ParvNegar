@@ -35,7 +35,7 @@ namespace ParvNegar.Application.Security
             lock (_gate)
             {
                 if (_session != null) return AuthOutcome.Of(AuthResult.WrongState);
-                if (_license == null || !_license.IsValid) return AuthOutcome.Of(AuthResult.LicenseInvalid);
+                if (!LicenseAllowsSignIn()) return AuthOutcome.Of(AuthResult.LicenseInvalid);
                 if (!_paths.IsInitialized) return AuthOutcome.Of(AuthResult.NotInitialized);
             }
             var canonical = Usernames.Canonicalize(username);
@@ -49,10 +49,13 @@ namespace ParvNegar.Application.Security
             if (!KdfGate.Wait(0)) { Bytes.Wipe(pw); Bytes.Wipe(rk); return AuthOutcome.Of(AuthResult.Busy); }
             try
             {
-                var marker = InstallationMarker.Read(_paths.MarkerFile);
+                // Recovery follows the marker to the selected generation only; retired generations are never searched (§18.3).
+                var res = GenerationResolver.Resolve(_paths, _guard);
+                if (!res.Ok) { _journal.Append(AuditKinds.SecurityFailure, "generation", res.Problem.ToString()); Refresh(); return AuthOutcome.Of(AuthResult.GenerationInvalid); }
+                var marker = res.Marker;
                 LocalMasterKey lmk = null;
                 EnvelopeBinding binding = null;
-                foreach (var f in Directory.Exists(_paths.Installed.RecoveryDir) ? Directory.GetFiles(_paths.Installed.RecoveryDir, "*.pnke") : new string[0])
+                foreach (var f in Directory.Exists(res.Layout.RecoveryDir) ? Directory.GetFiles(res.Layout.RecoveryDir, "*.pnke") : new string[0])
                 {
                     try { lmk = KeyEnvelopeV2.UnwrapWithRecoveryKey(File.ReadAllBytes(f), rk, marker.InstallId, out binding); break; }
                     catch (AuthenticationFailedException) { }
@@ -62,56 +65,65 @@ namespace ParvNegar.Application.Security
                 if (lmk == null) return RecoveryFailed("wrong-key");
 
                 SqliteConnection c;
-                try { c = EncryptedDatabase.Open(_paths.Installed.Database, lmk.DatabaseKey()); MigrationRunner.Migrate(c, MigrationRunner.Embedded()); }
+                try { c = EncryptedDatabase.Open(res.Layout.Database, lmk.DatabaseKey()); MigrationRunner.Migrate(c, MigrationRunner.Embedded()); }
                 catch (Exception ex) when (ex is DatabaseKeyException || ex is SqliteException || ex is MigrationException) { lmk.Dispose(); return RecoveryFailed("database"); }
                 var info = AccountStore.Installation(c);
                 var owner = AccountStore.ByUsername(c, canonical);
                 if (info == null || info.InstallId != marker.InstallId || info.RecoveryEnvelopeId != binding.EnvelopeId || info.RecoveryRevision != binding.Revision
                     || owner == null || !owner.IsActiveOwner)
                 {
-                    new AuditLog(c, lmk.AuditKey(), _clock).Append(AuditKinds.RecoveryFailure, null, owner?.Id.ToString("D"), "rejected",
+                    FailureAudit(c, lmk, res, AuditKinds.RecoveryFailure, owner?.Id.ToString("D"), "rejected",
                         info != null && info.RecoveryRevision != binding.Revision ? "stale recovery envelope" : "not an active owner");
                     c.Dispose(); lmk.Dispose();
                     return RecoveryFailed("rejected");
                 }
-
-                if (!LicenseMatchesInstallation(info))
+                var generationCheck = VerifySelectedGeneration(c, res);
+                if (generationCheck != null)
                 {
-                    new AuditLog(c, lmk.AuditKey(), _clock).Append(AuditKinds.RecoveryFailure, null, owner.Id.ToString("D"), "rejected", "license-entitlement");
+                    _journal.Append(AuditKinds.SecurityFailure, "generation", generationCheck);
                     c.Dispose(); lmk.Dispose();
-                    lock (_gate) RestoreLicenseAnchorFromDatabase(marker.InstallId, info.LicenseId);
-                    return AuthOutcome.Of(AuthResult.LicenseInvalid);
+                    return AuthOutcome.Of(AuthResult.GenerationInvalid);
                 }
                 // Single Owner invariant (O-MULTIOWNER): never pick one of several Owners, never act without one.
                 var activeOwners = AccountStore.ActiveOwnerCount(c, null);
                 if (activeOwners != 1)
                 {
-                    new AuditLog(c, lmk.AuditKey(), _clock).Append(AuditKinds.RecoveryFailure, null, owner.Id.ToString("D"), "rejected", "owner-invariant: active owners " + activeOwners);
+                    FailureAudit(c, lmk, res, AuditKinds.RecoveryFailure, owner.Id.ToString("D"), "rejected", "owner-invariant: active owners " + activeOwners);
                     c.Dispose(); lmk.Dispose();
                     _journal.Append(AuditKinds.RecoveryFailure, null, "owner-invariant");
                     return AuthOutcome.Of(AuthResult.OwnerInvariantViolation);
                 }
-                var session = new Session(c, lmk, owner, marker.InstallId, _clock);
+                var session = new Session(c, lmk, owner, marker.InstallId, _clock) { Layout = res.Layout };
                 // Re-binding is decided by the primary device secret only. A device.pnds.new left by an interrupted
                 // re-binding is discarded and the re-binding is redone, whether or not its transaction committed.
                 var device = LoadPrimaryDeviceSecret(marker.InstallId);
                 bool rebind = device == null;
-                string newCode;
+                string newCode = null;
+                AuthResult finish;
                 lock (_gate)
                 {
                     StartSession(session);
                     try
                     {
-                        ImportJournal();
-                        AdvanceLicenseBinding(_license?.Claims);
+                        // An interrupted, uncommitted operation is rolled back before the recovered password is written.
+                        finish = RollbackIfFrozen(session, res);
+                        if (finish != AuthResult.Success && finish != AuthResult.InterruptedOperationRolledBack) throw new InvalidOperationException("rollback blocked");
                         if (rebind) device = RebindDevice(session, marker.InstallId, pw);
                         else ReplaceEnvelope(session, owner, pw, device, mustChange: false, AuditKinds.Recovery, owner.Id, recoveryKeyUsed: true);
                         FaultPoints.Hit(FaultPoints.RecoveryAfterPasswordCommit);
                         _throttle.RecordSuccess("recovery");
                         session.Account = AccountStore.ById(c, owner.Id);
+                        var gate = FinishSignIn(session, res, rollbackDone: true);
+                        if (gate == AuthResult.LicenseInvalid) throw new LicenseGateException();
                         session.RecoveryKeyPendingConfirmation = true;
                         newCode = IssuePendingRecoveryKey(session);
                         _state = ComputeState();
+                    }
+                    catch (LicenseGateException)
+                    {
+                        EndSession(LockReason.Explicit, raise: false);
+                        _state = ComputeState();
+                        finish = AuthResult.LicenseInvalid;
                     }
                     catch
                     {
@@ -122,12 +134,15 @@ namespace ParvNegar.Application.Security
                     }
                 }
                 Bytes.Wipe(device);
+                if (finish == AuthResult.LicenseInvalid) { Refresh(); return AuthOutcome.Of(AuthResult.LicenseInvalid); }
                 FaultPoints.Hit(FaultPoints.RecoveryKeyBeforePresentation);
                 RaiseChanged();
                 return new AuthOutcome { Result = AuthResult.Success, RecoveryKeyCode = newCode };
             }
             finally { Bytes.Wipe(pw); Bytes.Wipe(rk); KdfGate.Release(); }
         }
+
+        private sealed class LicenseGateException : Exception { }
 
         private AuthOutcome RecoveryFailed(string why)
         {
@@ -146,8 +161,9 @@ namespace ParvNegar.Application.Security
         /// </summary>
         private byte[] RebindDevice(Session s, Guid installId, byte[] pw)
         {
-            var layout = _paths.Installed;
-            var pending = layout.DeviceSecretFile + ".new";
+            var layout = s.Layout;
+            var deviceFile = _paths.Installed.DeviceSecretFile;
+            var pending = deviceFile + ".new";
             if (File.Exists(pending)) File.Delete(pending);
             var device = DeviceSecret.CreateFile(pending, installId, _dpapi);
             FaultPoints.Hit(FaultPoints.RebindAfterPendingDevice);
@@ -168,7 +184,7 @@ namespace ParvNegar.Application.Security
                 tx.Commit();
             }
             FaultPoints.Hit(FaultPoints.RebindAfterCommit);
-            AtomicFile.Write(layout.DeviceSecretFile, File.ReadAllBytes(pending));
+            AtomicFile.Write(deviceFile, File.ReadAllBytes(pending));
             File.Delete(pending);
             FaultPoints.Hit(FaultPoints.RebindAfterDeviceReplaced);
             if (owner.EnvelopeId.HasValue) try { File.Delete(layout.AccountEnvelope(owner.EnvelopeId.Value)); } catch (IOException) { }
@@ -204,7 +220,7 @@ namespace ParvNegar.Application.Security
                     if (AccountStore.ByUsername(s.Connection, canonical) != null) return AuthOutcome.Of(AuthResult.Failed);
                     var device = LoadDeviceSecrets(s.InstallId).FirstOrDefault();
                     if (device == null) return AuthOutcome.Of(AuthResult.DeviceUnavailable);
-                    var path = _paths.Installed.AccountEnvelope(envId);
+                    var path = s.Layout.AccountEnvelope(envId);
                     AtomicFile.Write(path, KeyEnvelopeV2.WrapWithPasswordAndDevice(s.Lmk, pw, device, new EnvelopeBinding(id, s.InstallId, envId, 1, EnvelopeBinding.HashUsername(canonical)), _options.Kdf));
                     Bytes.Wipe(device);
                     try
@@ -272,7 +288,7 @@ namespace ParvNegar.Application.Security
                 _session.Audit.Append(status == AccountStatus.Active ? AuditKinds.AccountEnable : status == AccountStatus.Disabled ? AuditKinds.AccountDisable : AuditKinds.AccountDelete,
                     actor.ToString("D"), acc.Id.ToString("D"), "success", tx: tx);
                 if (status == AccountStatus.Deleted && acc.EnvelopeId.HasValue)
-                    try { File.Delete(_paths.Installed.AccountEnvelope(acc.EnvelopeId.Value)); } catch (IOException) { }
+                    try { File.Delete(_session.Layout.AccountEnvelope(acc.EnvelopeId.Value)); } catch (IOException) { }
                 return 0;
             });
         }

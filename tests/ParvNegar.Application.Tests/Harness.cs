@@ -60,12 +60,12 @@ namespace ParvNegar.Application.Tests
             Trust = new TrustStore(TrustEnvironment.Test, new[] { new TrustedKey(Kid, Spki, TrustEnvironment.Test, TrustStatus.Active) });
         }
 
-        public byte[] License(ActivationRequest r, Guid? licenseId = null, long revision = 1)
+        public byte[] License(ActivationRequest r, Guid? licenseId = null, long revision = 1, string customerRef = "school-0001")
         {
             var c = new LicenseClaims
             {
                 Kid = Kid, IssuedUtc = new DateTime(2026, 11, 27, 8, 0, 0, DateTimeKind.Utc), LicenseId = (licenseId ?? Guid.NewGuid()).ToString("D"), LicenseRevision = revision,
-                CustomerRef = "school-0001", RequestId = r.RequestId, Editions = new[] { "legacy", "modern" }, Architectures = new[] { "x64", "x86" }, Device = r.Claims,
+                CustomerRef = customerRef, RequestId = r.RequestId, Editions = new[] { "legacy", "modern" }, Architectures = new[] { "x64", "x86" }, Device = r.Claims,
             };
             return Sign(ProductLicensing.LicenseDomain, StrictJson.Canonical(c.ToJson()));
         }
@@ -152,7 +152,14 @@ namespace ParvNegar.Application.Tests
         public IEnumerable<(string path, byte[] bytes)> AllFiles()
             => Directory.EnumerateFiles(Paths.Root, "*", SearchOption.AllDirectories)
                 .Where(f => !string.Equals(Path.GetFileName(f), DataRootGuard.LockFileName, StringComparison.Ordinal)) // held open; always empty
-                .Select(f => (f, File.ReadAllBytes(f)));
+                .Select(f => (f, ReadShared(f)));
+
+        /// <summary>Reads a file that the application may hold open (database, WAL).</summary>
+        public static byte[] ReadShared(string f)
+        {
+            using (var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var ms = new MemoryStream()) { fs.CopyTo(ms); return ms.ToArray(); }
+        }
 
         public void Dispose() { Sm.Dispose(); Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Dir.Dispose(); }
     }
