@@ -103,3 +103,13 @@ The redesigned sequence must have these properties:
 - **Compromise-response re-encryption:** if the previous DEKs may have been extracted, rewrapping does not help. Each document is re-encrypted under a **fresh** DEK.
 
 Neither operation revokes files, database copies or backups that were copied before the rotation. ParvNegar never claims that it does.
+
+## 11. Phase 3A detailed design (2026-12-04)
+
+The detailed redesign is `docs/phase-03a/PHASE-03A-DESIGN.md` (status: proposed, waiting for owner review). It replaces the §3 step table:
+- generation directories and one atomic marker replace as the commit point;
+- recovery-key confirmation before the commit;
+- the authenticated rotation journal kept inside the old and new encrypted databases;
+- keyless sealed audit segments.
+
+Its §12 traces each property of §10 above to the design.
