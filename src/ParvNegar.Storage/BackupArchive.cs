@@ -45,6 +45,27 @@ namespace ParvNegar.Storage
             return new BackupEntrySource(name, (byte[])keyMaterial.Clone());
         }
 
+        /// <summary>
+        /// Small non-secret entry supplied from memory (for example meta/layout.json, at most 64 KiB). Unlike key entries
+        /// it is restored to staging as an ordinary file. PNBK v1 wire format unchanged.
+        /// </summary>
+        public static BackupEntrySource FromBytes(string name, byte[] data)
+        {
+            BackupArchive.ValidateName(name);
+            if (BackupArchive.IsKeyEntry(name)) throw new ArgumentException("Key entries use FromKeyMaterial or FromMasterKey.", nameof(name));
+            if (data == null || data.Length > 64 * 1024) throw new ArgumentException("Invalid in-memory entry length.", nameof(data));
+            return new BackupEntrySource(name, (byte[])data.Clone());
+        }
+
+        /// <summary>The LMK as the memory-only key entry: exported, copied into the entry and wiped; never written to disk in plaintext.</summary>
+        public static BackupEntrySource FromMasterKey(string name, LocalMasterKey lmk)
+        {
+            if (lmk == null) throw new ArgumentNullException(nameof(lmk));
+            var k = lmk.ExportForWrap();
+            try { return FromKeyMaterial(name, k); }
+            finally { Bytes.Wipe(k); }
+        }
+
         public string Name { get; }
         /// <summary>Source file, or null for a key entry.</summary>
         public string FilePath { get; }

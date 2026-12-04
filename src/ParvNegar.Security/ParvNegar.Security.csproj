@@ -13,5 +13,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="ParvNegar.Security.Tests" />
+    <InternalsVisibleTo Include="ParvNegar.Storage" />
   </ItemGroup>
 </Project>
