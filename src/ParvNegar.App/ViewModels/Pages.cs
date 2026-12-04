@@ -41,6 +41,9 @@ namespace ParvNegar.App.ViewModels
 
         protected void Error(string m) { IsError = true; Message = m; }
         protected void Success(string m) { IsError = false; Message = m; }
+        /// <summary>Shows a result message from the previous page after navigation (no secrets).</summary>
+        public void Inform(string m) => Success(m);
+        public void Warn(string m) => Error(m);
         protected bool Report(AuthOutcome o) { if (o.Ok) { Message = null; return true; } Error(Strings.For(o)); return false; }
 
         /// <summary>Clears anything sensitive the page holds (called on lock and navigation).</summary>
@@ -240,10 +243,12 @@ namespace ParvNegar.App.ViewModels
         public void Submit(string password)
         {
             var r = Sm.Login(Username, password);
-            if (!Report(r)) return;
+            bool rolledBack = r.Result == AuthResult.InterruptedOperationRolledBack; // signed in; an interrupted operation was undone
+            if (!rolledBack && !Report(r)) return;
             Shell.Settings.RememberedUsername = Remember ? Usernames.Canonicalize(Username) : null;
             Shell.Settings.Save();
             Shell.NavigateForState();
+            if (rolledBack) Shell.Page?.Warn(Strings.OperationRolledBack);
         }
     }
 
@@ -478,12 +483,33 @@ namespace ParvNegar.App.ViewModels
         {
             IsOwner = Sm.CurrentAccount?.Role == AccountRole.Owner;
             RotateCommand = new RelayCommand(Rotate, () => IsOwner);
-            if (IsOwner) LoadAudit();
+            RotateMasterKeyCommand = new RelayCommand(() => Shell.Show(new RotationPageViewModel(Shell, transfer: false)), () => IsOwner);
+            TransferCommand = new RelayCommand(() => Shell.Show(new RotationPageViewModel(Shell, transfer: true)), () => IsOwner);
+            if (IsOwner) { LoadStatus(); LoadAudit(); }
         }
 
         public override string Title => Strings.SecurityTitle;
         public bool IsOwner { get; }
         public ICommand RotateCommand { get; }
+        public ICommand RotateMasterKeyCommand { get; }
+        public ICommand TransferCommand { get; }
+        public string GenerationText { get; private set; }
+        public string RecoveryText { get; private set; }
+        public string LicenseRevisionText { get; private set; }
+        public string ReEnrolmentText { get; private set; }
+
+        private void LoadStatus()
+        {
+            try
+            {
+                var st = Sm.GetSecurityStatus(Sm.Token);
+                GenerationText = PersianText.ToPersianDigits(st.GenerationNumber.ToString(CultureInfo.InvariantCulture));
+                RecoveryText = st.RecoveryConfirmed ? Strings.RecoveryKeyConfirmedStatus : "—";
+                LicenseRevisionText = PersianText.ToPersianDigits(st.LicenseRevisionFloor.ToString(CultureInfo.InvariantCulture));
+                ReEnrolmentText = PersianText.ToPersianDigits(st.AwaitingReEnrolment.ToString(CultureInfo.InvariantCulture));
+            }
+            catch (Exception ex) when (ex is UnauthorizedOperationException || ex is SessionExpiredException) { }
+        }
         public ObservableCollection<AuditItem> Audit { get; } = new ObservableCollection<AuditItem>();
         public string AuditStatus { get; private set; }
         public bool AuditIntact { get; private set; }

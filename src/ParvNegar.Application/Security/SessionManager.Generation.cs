@@ -196,6 +196,24 @@ namespace ParvNegar.Application.Security
             }
         }
 
+        /// <summary>Owner-only summary for the Security page (no secrets).</summary>
+        public SecurityStatus GetSecurityStatus(SessionToken token)
+        {
+            lock (_gate)
+            {
+                var s = Demand(token, null);
+                if (!s.Account.IsActiveOwner) throw new UnauthorizedOperationException(Permissions.RecoveryManage);
+                var g = GenerationStore.Read(s.Connection);
+                var info = AccountStore.Installation(s.Connection);
+                return new SecurityStatus
+                {
+                    GenerationNumber = g.GenerationNumber, RecoveryConfirmed = info.RecoveryConfirmed, LicenseRevisionFloor = g.LicenseMaxRevision,
+                    LicenseIdentityKnown = g.LicenseFloorState == 1,
+                    AwaitingReEnrolment = AccountStore.All(s.Connection).Count(a => a.Status == AccountStatus.Active && !a.EnvelopeId.HasValue),
+                };
+            }
+        }
+
         // ------------------------------------------------------------------ license floor gate (§18.8)
 
         /// <summary>
@@ -347,6 +365,15 @@ namespace ParvNegar.Application.Security
     }
 
     public enum SessionNotice { None, InterruptedOperationRolledBack }
+
+    public sealed class SecurityStatus
+    {
+        public long GenerationNumber { get; internal set; }
+        public bool RecoveryConfirmed { get; internal set; }
+        public long LicenseRevisionFloor { get; internal set; }
+        public bool LicenseIdentityKnown { get; internal set; }
+        public int AwaitingReEnrolment { get; internal set; }
+    }
 
     /// <summary>
     /// Destructive cleanup of one generation directory (PHASE-03A-DESIGN §18.5): the exact path from an authenticated

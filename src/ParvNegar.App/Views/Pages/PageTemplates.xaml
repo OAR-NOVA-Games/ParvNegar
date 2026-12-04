@@ -16,4 +16,7 @@
     <DataTemplate DataType="{x:Type vm:AccountsViewModel}"><p:AccountsView /></DataTemplate>
     <DataTemplate DataType="{x:Type vm:SecurityViewModel}"><p:SecurityView /></DataTemplate>
     <DataTemplate DataType="{x:Type vm:SettingsViewModel}"><p:SettingsView /></DataTemplate>
+    <DataTemplate DataType="{x:Type vm:RotationPageViewModel}"><p:RotationView /></DataTemplate>
+    <DataTemplate DataType="{x:Type vm:MaintenancePageViewModel}"><p:MaintenanceView /></DataTemplate>
+    <DataTemplate DataType="{x:Type vm:LicenseRepairPageViewModel}"><p:LicenseRepairView /></DataTemplate>
 </ResourceDictionary>
