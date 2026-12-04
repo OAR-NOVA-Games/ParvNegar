@@ -82,6 +82,49 @@ foreach ($p in $builds) {
         $lines.Add("$($p.Name)`t$($c.Name)`tLICENSE_VERIFY`t$(if ($ok) {'PASS'} else {'FAIL'})`t$(($v -replace '^LICENSE\t[^\t]+\t',''))")
     }
 }
+# ---- Key generations (Phase 3A): an installation made by each build is rotated, interrupted, resumed, transferred
+# and re-enrolled by the OTHER builds, then verified by all four (16 pairs). Real DPAPI LocalMachine and device
+# signals of this computer; synthetic installations, passwords and keys under the artifacts folder only.
+$gen = Join-Path $OutDir "generations"
+New-Item -ItemType Directory -Force $gen | Out-Null
+function SyntheticSecret { "synthetic " + (([guid]::NewGuid().ToString("N")) + ([guid]::NewGuid().ToString("N"))).Substring(0, 40) }
+function WriteSecret([string]$file) { [IO.File]::WriteAllText($file, (SyntheticSecret), (New-Object System.Text.UTF8Encoding($false))) }
+function GenStep([string]$producer, $build, [string[]]$genArgs) {
+    $out = & (Join-Path $root $build.Path) @genArgs
+    $code = $LASTEXITCODE
+    $line = ($out | Where-Object { $_ -like "GEN_*" } | Select-Object -Last 1)
+    if (-not $line) { $line = "GEN_UNKNOWN`tFAIL`texit=$code" }
+    $parts = $line -split "`t", 3
+    $status = if ($code -eq 0 -and $parts[1] -eq "PASS") { "PASS" } else { "FAIL" }
+    if ($status -eq "FAIL") { $script:failures++ }
+    $script:lines.Add("$producer`t$($build.Name)`t$($parts[0])`t$status`t$($parts[2])")
+    return $out
+}
+for ($i = 0; $i -lt $builds.Count; $i++) {
+    $p = $builds[$i]; $b1 = $builds[($i + 1) % 4]; $b2 = $builds[($i + 2) % 4]; $b3 = $builds[($i + 3) % 4]
+    $dir = Join-Path $gen $p.Name
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $rootDir = Join-Path $dir "root"; $anchors = Join-Path $lic "test-anchors.json"
+    foreach ($f in "owner.pw", "deputy.pw", "heir.pw", "deputy-temp.pw", "deputy-own.pw") { WriteSecret (Join-Path $dir $f) }
+    GenStep $p.Name $p @("gen-request", $rootDir, $anchors, (Join-Path $dir "request.pnreq")) | Out-Null
+    & $issuer.FullName issue --request (Join-Path $dir "request.pnreq") --key (Join-Path $lic "test.pnsk") --customer-ref crossedition-generations --out (Join-Path $dir "license.pnlic") | Out-Null
+    $prov = & $issuer.FullName issue-provisioning --license (Join-Path $dir "license.pnlic") --key (Join-Path $lic "test.pnsk") --owner-username owner.synthetic --out (Join-Path $dir "owner.pnprov")
+    [IO.File]::WriteAllText((Join-Path $dir "bootstrap.txt"), ($prov | Select-Object -Last 1))
+    GenStep $p.Name $p @("gen-setup", $rootDir, $anchors, (Join-Path $dir "license.pnlic"), (Join-Path $dir "owner.pnprov"), (Join-Path $dir "bootstrap.txt"), (Join-Path $dir "owner.pw"), (Join-Path $dir "deputy.pw"), (Join-Path $dir "rk0.txt")) | Out-Null
+    $digest = ((& (Join-Path $root $p.Path) gen-digest $rootDir $anchors owner.synthetic (Join-Path $dir "owner.pw")) | Where-Object { $_ -like "DIGEST*" }) -replace "^DIGEST	", ""
+    GenStep $p.Name $b1 @("gen-rotate", $rootDir, $anchors, "owner.synthetic", (Join-Path $dir "owner.pw"), (Join-Path $dir "rk1.txt")) | Out-Null
+    GenStep $p.Name $b2 @("gen-interrupt", $rootDir, $anchors, "owner.synthetic", (Join-Path $dir "owner.pw")) | Out-Null
+    GenStep $p.Name $b3 @("gen-resume", $rootDir, $anchors, "owner.synthetic", (Join-Path $dir "owner.pw")) | Out-Null
+    GenStep $p.Name $p @("gen-rotate", $rootDir, $anchors, "owner.synthetic", (Join-Path $dir "owner.pw"), (Join-Path $dir "rk2.txt")) | Out-Null
+    GenStep $p.Name $b1 @("gen-oldkey", $rootDir, $anchors, "owner.synthetic", (Join-Path $dir "rk1.txt")) | Out-Null
+    GenStep $p.Name $b2 @("gen-transfer", $rootDir, $anchors, "owner.synthetic", (Join-Path $dir "owner.pw"), (Join-Path $dir "heir.pw"), (Join-Path $dir "rk3.txt")) | Out-Null
+    GenStep $p.Name $b3 @("gen-reenrol", $rootDir, $anchors, "heir.synthetic", (Join-Path $dir "heir.pw"), (Join-Path $dir "deputy-temp.pw"), (Join-Path $dir "deputy-own.pw")) | Out-Null
+    foreach ($c in $builds) {
+        GenStep $p.Name $c @("gen-verify", $rootDir, $anchors, "heir.synthetic", (Join-Path $dir "heir.pw"), "4", $digest) | Out-Null
+    }
+    Remove-Item (Join-Path $dir "bootstrap.txt") -Force
+}
+
 Remove-Item Env:\PARVNEGAR_SIGNING_PASSPHRASE
 Remove-Item (Join-Path $lic "test.pnsk") -Force   # the ephemeral test key does not outlive the run
 

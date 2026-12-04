@@ -48,6 +48,7 @@ namespace ParvNegar.DevTool
                     case "license-signals": return LicenseInterop.Signals();
                     case "license-request": return LicenseInterop.Request(Path.GetFullPath(args[1]));
                     case "license-verify": return LicenseInterop.Verify(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]));
+                    case var g when g.StartsWith("gen-", StringComparison.Ordinal): return GenerationInterop.Run(args);
                     default: Console.Error.WriteLine("unknown command"); return 64;
                 }
             }
