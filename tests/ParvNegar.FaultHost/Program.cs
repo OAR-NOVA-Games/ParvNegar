@@ -32,6 +32,8 @@ namespace ParvNegar.FaultHost
             FaultPoints.Hook = p =>
             {
                 Log("point " + p);
+                // "signal:<point>" lets the parent kill this process itself while the next (native) step runs.
+                if (fault != null && fault == "signal:" + p) { File.WriteAllText(Get("signal"), p); return; }
                 if (p != fault) return;
                 Log("kill " + p);
                 Process.GetCurrentProcess().Kill();
@@ -84,6 +86,40 @@ namespace ParvNegar.FaultHost
                     case "reset-delegate":
                         Require(sm.Login(Get("owner"), Get("password")).Ok, "login");
                         Require(sm.ResetDelegatePassword(sm.Token, Guid.Parse(Get("delegate_id")), Get("new_password")).Ok, "reset");
+                        break;
+                    case "lmk-rotate":
+                    case "lmk-transfer":
+                    {
+                        Require(sm.Login(Get("owner"), Get("password")).Ok, "login");
+                        var intent = Get("scenario") == "lmk-transfer" ? SecurityIntent.Transfer : SecurityIntent.Rotation;
+                        Require(sm.Reauthenticate(sm.Token, Get("password"), intent, out var ticket).Ok, "reauthenticate");
+                        RotationOutcome b = intent == SecurityIntent.Rotation
+                            ? sm.BeginRotation(sm.Token, ticket)
+                            : sm.BeginTransfer(sm.Token, ticket, new TransferRecipient
+                            {
+                                ExistingAccountId = string.IsNullOrEmpty(Get("recipient_id")) ? (Guid?)null : Guid.Parse(Get("recipient_id")),
+                                NewUsername = Get("recipient_username"), CurrentPassword = Get("recipient_password"), NewPassword = Get("recipient_new_password"),
+                            });
+                        Require(b.Ok, "begin " + b.Result);
+                        File.WriteAllText(Get("shown_code"), b.RecoveryKeyCode);
+                        var c = sm.ConfirmOperationRecoveryKey(b.RecoveryKeyCode.Split('-').Last());
+                        Require(c.Ok, "commit " + c.Result);
+                        break;
+                    }
+                    case "owner-login":
+                        Log("login " + sm.Login(Get("owner"), Get("password")).Result);
+                        break;
+                    case "maintenance-decline":
+                        Require(sm.Login(Get("owner"), Get("password")).Ok, "login");
+                        Require(sm.DeclineFreshBackup(sm.Token), "decline");
+                        break;
+                    case "maintenance-backup":
+                        Require(sm.Login(Get("owner"), Get("password")).Ok, "login");
+                        Log("backup " + sm.CreateFreshBackup(sm.Token, Get("archive"), Get("passphrase")));
+                        break;
+                    case "license-import":
+                        Require(sm.Login(Get("owner"), Get("password")).Ok, "login");
+                        Log("import " + sm.ImportLicense(File.ReadAllBytes(Get("license"))).Status);
                         break;
                     default:
                         Log("unknown scenario");
