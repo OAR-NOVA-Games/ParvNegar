@@ -31,6 +31,15 @@ namespace ParvNegar.DevTool
                 new SessionOptions { Edition = Edition, Architecture = Environment.Is64BitProcess ? "x64" : "x86", Kdf = Program.Kdf });
         }
 
+        /// <summary>Sign-in that honours the product's throttle once (a failed attempt leaves a short, whole-second wait).</summary>
+        private static AuthOutcome LoginWait(SessionManager sm, string user, string pw)
+        {
+            var r = sm.Login(user, pw);
+            if (r.Result != AuthResult.Throttled || r.RetryAfter > TimeSpan.FromSeconds(10)) return r;
+            System.Threading.Thread.Sleep(r.RetryAfter + TimeSpan.FromMilliseconds(200));
+            return sm.Login(user, pw);
+        }
+
         private static string Read(string f) => File.ReadAllText(f, Encoding.UTF8).Trim();
 
         private static int Line(string step, bool ok, string detail)
@@ -77,14 +86,14 @@ namespace ParvNegar.DevTool
                     case "gen-rotate":
                     {
                         // a: root anchors ownerUser ownerPwFile rkOut
-                        if (!sm.Login(a[3], Read(a[4])).Ok) return Line("ROTATE", false, "login");
+                        if (!LoginWait(sm, a[3], Read(a[4])).Ok) return Line("ROTATE", false, "login");
                         if (!sm.Reauthenticate(sm.Token, Read(a[4]), SecurityIntent.Rotation, out var t).Ok) return Line("ROTATE", false, "reauth");
                         var b = sm.BeginRotation(sm.Token, t);
                         if (!b.Ok) return Line("ROTATE", false, "begin " + b.Result);
                         var c = sm.ConfirmOperationRecoveryKey(b.RecoveryKeyCode.Split('-').Last());
                         if (!c.Ok) return Line("ROTATE", false, "commit " + c.Result);
                         File.WriteAllText(a[5], b.RecoveryKeyCode);
-                        if (!sm.Login(a[3], Read(a[4])).Ok || sm.State != AppState.SecurityMaintenance) return Line("ROTATE", false, "maintenance login");
+                        if (!LoginWait(sm, a[3], Read(a[4])).Ok || sm.State != AppState.SecurityMaintenance) return Line("ROTATE", false, "maintenance login");
                         if (!sm.DeclineFreshBackup(sm.Token)) return Line("ROTATE", false, "decline");
                         return Line("ROTATE", sm.State == AppState.Authenticated, "generation " + sm.GetSecurityStatus(sm.Token).GenerationNumber);
                     }
@@ -92,7 +101,7 @@ namespace ParvNegar.DevTool
                     {
                         // a: root anchors ownerUser ownerPwFile. Prepares a rotation and ends the process without confirming
                         // (no Dispose, no lock): the next process must roll back.
-                        if (!sm.Login(a[3], Read(a[4])).Ok) return Line("INTERRUPT", false, "login");
+                        if (!LoginWait(sm, a[3], Read(a[4])).Ok) return Line("INTERRUPT", false, "login");
                         if (!sm.Reauthenticate(sm.Token, Read(a[4]), SecurityIntent.Rotation, out var t).Ok) return Line("INTERRUPT", false, "reauth");
                         var b = sm.BeginRotation(sm.Token, t);
                         Line("INTERRUPT", b.Ok, "prepared, process ends before confirmation");
@@ -102,31 +111,31 @@ namespace ParvNegar.DevTool
                     }
                     case "gen-resume":
                     {
-                        var r = sm.Login(a[3], Read(a[4]));
+                        var r = LoginWait(sm, a[3], Read(a[4]));
                         return Line("RESUME", r.Result == AuthResult.InterruptedOperationRolledBack && sm.State == AppState.Authenticated, r.Result.ToString());
                     }
                     case "gen-transfer":
                     {
                         // a: root anchors ownerUser ownerPwFile heirPwFile rkOut
-                        if (!sm.Login(a[3], Read(a[4])).Ok) return Line("TRANSFER", false, "login");
+                        if (!LoginWait(sm, a[3], Read(a[4])).Ok) return Line("TRANSFER", false, "login");
                         if (!sm.Reauthenticate(sm.Token, Read(a[4]), SecurityIntent.Transfer, out var t).Ok) return Line("TRANSFER", false, "reauth");
                         var b = sm.BeginTransfer(sm.Token, t, new TransferRecipient { NewUsername = HeirUser, NewDisplayName = "مالک تازه نمونه", NewPassword = Read(a[5]) });
                         if (!b.Ok) return Line("TRANSFER", false, "begin " + b.Result);
                         if (!sm.ConfirmOperationRecoveryKey(b.RecoveryKeyCode.Split('-').Last()).Ok) return Line("TRANSFER", false, "commit");
                         File.WriteAllText(a[6], b.RecoveryKeyCode);
-                        if (sm.Login(a[3], Read(a[4])).Result != AuthResult.InvalidCredentials) return Line("TRANSFER", false, "outgoing owner still signs in");
-                        if (!sm.Login(HeirUser, Read(a[5])).Ok || !sm.DeclineFreshBackup(sm.Token)) return Line("TRANSFER", false, "heir maintenance");
+                        if (LoginWait(sm, a[3], Read(a[4])).Result != AuthResult.InvalidCredentials) return Line("TRANSFER", false, "outgoing owner still signs in");
+                        if (!LoginWait(sm, HeirUser, Read(a[5])).Ok || !sm.DeclineFreshBackup(sm.Token)) return Line("TRANSFER", false, "heir maintenance");
                         return Line("TRANSFER", sm.State == AppState.Authenticated, "owner " + HeirUser);
                     }
                     case "gen-reenrol":
                     {
                         // a: root anchors ownerUser ownerPwFile deputyTempFile deputyOwnFile
-                        if (!sm.Login(a[3], Read(a[4])).Ok) return Line("REENROL", false, "login");
+                        if (!LoginWait(sm, a[3], Read(a[4])).Ok) return Line("REENROL", false, "login");
                         var dep = sm.ListAccounts(sm.Token).Single(x => x.Username == DeputyUser);
                         if (dep.HasPassword) return Line("REENROL", false, "delegate still has an envelope after rotation");
                         if (!sm.ResetDelegatePassword(sm.Token, dep.Id, Read(a[5])).Ok) return Line("REENROL", false, "reset");
                         sm.Lock(LockReason.Logout);
-                        if (!sm.Login(DeputyUser, Read(a[5])).Ok || sm.State != AppState.PasswordChangeRequired) return Line("REENROL", false, "temp login");
+                        if (!LoginWait(sm, DeputyUser, Read(a[5])).Ok || sm.State != AppState.PasswordChangeRequired) return Line("REENROL", false, "temp login");
                         if (!sm.ChangePassword(Read(a[5]), Read(a[6])).Ok) return Line("REENROL", false, "change");
                         var view = sm.IsAuthorized(sm.Token, Permissions.StudentView);
                         return Line("REENROL", view, "permissions kept");
@@ -134,7 +143,7 @@ namespace ParvNegar.DevTool
                     case "gen-verify":
                     {
                         // a: root anchors user pwFile expectedGeneration expectedDigest
-                        var r = sm.Login(a[3], Read(a[4]));
+                        var r = LoginWait(sm, a[3], Read(a[4]));
                         if (!r.Ok || sm.State != AppState.Authenticated) return Line("VERIFY", false, "login " + r.Result + " " + sm.State);
                         var st = sm.GetSecurityStatus(sm.Token);
                         var v = sm.VerifyAudit(sm.Token);
@@ -145,7 +154,7 @@ namespace ParvNegar.DevTool
                     }
                     case "gen-digest":
                     {
-                        if (!sm.Login(a[3], Read(a[4])).Ok) return Line("DIGEST", false, "login");
+                        if (!LoginWait(sm, a[3], Read(a[4])).Ok) return Line("DIGEST", false, "login");
                         Console.WriteLine("DIGEST\t" + Digest(sm));
                         return 0;
                     }

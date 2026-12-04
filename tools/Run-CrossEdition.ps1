@@ -117,6 +117,7 @@ for ($i = 0; $i -lt $builds.Count; $i++) {
     GenStep $p.Name $b3 @("gen-resume", $rootDir, $anchors, "owner.synthetic", (Join-Path $dir "owner.pw")) | Out-Null
     GenStep $p.Name $p @("gen-rotate", $rootDir, $anchors, "owner.synthetic", (Join-Path $dir "owner.pw"), (Join-Path $dir "rk2.txt")) | Out-Null
     GenStep $p.Name $b1 @("gen-oldkey", $rootDir, $anchors, "owner.synthetic", (Join-Path $dir "rk1.txt")) | Out-Null
+    Start-Sleep -Seconds 2   # the rejected old key started the product's throttle (whole-second granularity); wait it out
     GenStep $p.Name $b2 @("gen-transfer", $rootDir, $anchors, "owner.synthetic", (Join-Path $dir "owner.pw"), (Join-Path $dir "heir.pw"), (Join-Path $dir "rk3.txt")) | Out-Null
     GenStep $p.Name $b3 @("gen-reenrol", $rootDir, $anchors, "heir.synthetic", (Join-Path $dir "heir.pw"), (Join-Path $dir "deputy-temp.pw"), (Join-Path $dir "deputy-own.pw")) | Out-Null
     foreach ($c in $builds) {
