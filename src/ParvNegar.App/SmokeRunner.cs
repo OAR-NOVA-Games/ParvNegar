@@ -20,11 +20,29 @@ namespace ParvNegar.App
     /// </summary>
     internal static class SmokeRunner
     {
+        /// <summary>
+        /// Smoke runs never touch the real installation: they always use a synthetic data root inside the
+        /// smoke output folder, and they go through the normal license and login gates (no bypass).
+        /// </summary>
+        public static ParvNegar.Application.Security.InstallationPaths SyntheticRoot(string smokeDir)
+        {
+            var root = Path.GetFullPath(Path.Combine(smokeDir, "synthetic-root"));
+            var real = ParvNegar.Application.Security.InstallationPaths.Default().Root;
+            if (root.StartsWith(real, StringComparison.OrdinalIgnoreCase) || real.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Smoke output must not overlap the real data folder.");
+            return new ParvNegar.Application.Security.InstallationPaths(root);
+        }
+
         public static string ParseSmokeArgument(string[] args)
         {
+#if PARV_PRODUCTION
+            // Production trust profile: the evidence harness is compiled out of the decision path (release gate).
+            return null;
+#else
             for (int i = 0; i < args.Length - 1; i++)
                 if (string.Equals(args[i], "--smoke", StringComparison.OrdinalIgnoreCase)) return Path.GetFullPath(args[i + 1]);
             return null;
+#endif
         }
 
         private static readonly StringBuilder SplashReport = new StringBuilder();
@@ -142,6 +160,8 @@ namespace ParvNegar.App
         /// Captures the real window (frame, title bar, icon and client) from the screen, so the image shows
         /// what the user sees. RenderTargetBitmap is not used: it renders RTL content mirrored.
         /// </summary>
+        internal static void CaptureWindow(Window w, string path) => Capture(w, path);
+
         private static void Capture(Window w, string path)
         {
             w.Topmost = true;
@@ -151,6 +171,8 @@ namespace ParvNegar.App
             // Visible frame without the invisible resize borders (DWM, Vista+); fall back to the window rect.
             if (DwmGetWindowAttribute(hwnd, 9 /* DWMWA_EXTENDED_FRAME_BOUNDS */, out var r, Marshal.SizeOf(typeof(Rect32))) != 0)
                 GetWindowRect(hwnd, out r);
+            // Inset by 2 px: the 1-px DWM border and rounded corners can show what lies behind the window.
+            r.Left += 2; r.Top += 2; r.Right -= 2; r.Bottom -= 2;
             int width = r.Right - r.Left, height = r.Bottom - r.Top;
             // Privacy guard: the capture copies screen pixels, so another application's window on top would be
             // recorded. Every point of a 9x9 grid inside the rectangle must belong to this window, else refuse.

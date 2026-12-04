@@ -1,0 +1,215 @@
+# ParvNegar CI: local-first, selective, merge-gated (docs/phase-02/CI-STRATEGY.md, decision CI-2).
+# - quick (Linux): commit identity, CI policy self-tests, hygiene and isolation gate self-tests, repository
+#   hygiene, source-level issuer isolation, qualification plan. Runs for every covered event.
+# - full-gate (Windows): build x4, tests x4 (real process architecture asserted), cross-edition, isolation
+#   with outputs, dependency and native checks. Runs only when the plan says "run".
+# - ci-result: the single required check. It passes only when full qualification passed in this run, is
+#   proven by verified evidence for the same build-affecting content, or is not needed (documentation only).
+#   A draft PR whose changes need full qualification gets a FAILED ci-result on purpose: it is not qualified.
+# - Superseded pull-request runs are cancelled; pushes to main are never cancelled. No path filters, so the
+#   required check always reports. No scheduled runs. Standard runners only.
+# - GitHub-hosted Windows runners do NOT qualify Windows 7, 8.1 or 10; only the compatibility kit on real machines does.
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: "Optional: the exact 40-character commit to qualify. The run fails if the branch head is different."
+        required: false
+        default: ""
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+
+jobs:
+  quick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      evidence_run: ${{ steps.plan.outputs.evidence_run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Qualified commit
+        shell: pwsh
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          WORKFLOW_SHA: ${{ github.sha }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          $head = (git rev-parse HEAD).Trim()
+          Write-Host "event=$env:EVENT ref=$env:REF commit=$head"
+          if ($head -ne $env:WORKFLOW_SHA) { throw "checked-out commit $head is not the workflow commit $env:WORKFLOW_SHA" }
+          if ($env:EXPECTED_SHA) {
+            if ($env:EXPECTED_SHA -notmatch '^[0-9a-f]{40}$') { throw "expected_sha must be a full 40-character commit id" }
+            if ($env:EXPECTED_SHA -ne $head) { throw "branch head $head is not the requested commit $env:EXPECTED_SHA" }
+          }
+      - name: CI policy self-tests (mapping, evidence, workflow)
+        shell: pwsh
+        run: ./tools/ci/Test-CiMapping.ps1
+      - name: Hygiene and isolation gate self-tests
+        shell: pwsh
+        run: ./tools/ci/Test-HygieneGates.ps1
+      - name: Repository hygiene and secret scan
+        shell: pwsh
+        run: ./tools/check-repo-hygiene.ps1
+      - name: Issuer and trust-anchor isolation (sources)
+        shell: pwsh
+        run: ./tools/check-issuer-isolation.ps1
+      - name: Qualification plan
+        id: plan
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          WORKFLOW_SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          $common = @{ Event = $env:EVENT; Repository = $env:REPOSITORY; RunId = $env:RUN_ID; PrHeadRef = $env:PR_HEAD_REF; Head = $env:WORKFLOW_SHA; WorkDir = (Join-Path $env:RUNNER_TEMP "evidence") }
+          if ($env:EVENT -eq "workflow_dispatch") { ./tools/ci/Select-CiJobs.ps1 -ForceFull @common; exit }
+          $base = $env:PR_BASE_SHA; if (-not $base) { $base = $env:PUSH_BEFORE }
+          $draft = ($env:DRAFT -eq "true")
+          if (-not $base -or $base -match '^0+$') { ./tools/ci/Select-CiJobs.ps1 -Draft:$draft @common; exit }   # unknown change list: fail closed (full required)
+          ./tools/ci/Select-CiJobs.ps1 -Base $base -Draft:$draft @common
+
+  full-gate:
+    needs: quick
+    if: needs.quick.outputs.mode == 'run'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Qualified commit
+        shell: powershell
+        env:
+          WORKFLOW_SHA: ${{ github.sha }}
+        run: |
+          $head = (git rev-parse HEAD).Trim()
+          Write-Host "commit=$head"
+          if ($head -ne $env:WORKFLOW_SHA) { throw "checked-out commit $head is not the workflow commit $env:WORKFLOW_SHA" }
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: "**/packages.lock.json"
+      - name: .NET 10 x86 runtimes (verify the runner image; install only if missing)
+        shell: powershell
+        run: |
+          $dir = "C:\Program Files (x86)\dotnet"
+          $x64 = & dotnet --list-runtimes | Where-Object { $_ -match '^Microsoft\.NETCore\.App 10\.' } | ForEach-Object { ($_ -split ' ')[1] } | Sort-Object { [version]$_ } | Select-Object -Last 1
+          if (-not $x64) { throw "no .NET 10 x64 runtime found" }
+          function Has86([string]$name) { (Test-Path "$dir\dotnet.exe") -and (@(& "$dir\dotnet.exe" --list-runtimes | Where-Object { $_ -match ("^" + [regex]::Escape($name) + " 10\.") }).Count -gt 0) }
+          if (-not (Has86 "Microsoft.NETCore.App") -or -not (Has86 "Microsoft.WindowsDesktop.App")) {
+            Write-Host "x86 runtime missing: installing $x64 (same version as the x64 runtime)"
+            Invoke-WebRequest https://dot.net/v1/dotnet-install.ps1 -OutFile "$env:RUNNER_TEMP\dotnet-install.ps1"
+            & "$env:RUNNER_TEMP\dotnet-install.ps1" -Version $x64 -Runtime dotnet -Architecture x86 -InstallDir $dir
+            & "$env:RUNNER_TEMP\dotnet-install.ps1" -Version $x64 -Runtime windowsdesktop -Architecture x86 -InstallDir $dir
+          } else { Write-Host "x86 runtimes preinstalled on the runner image: no download" }
+          # The host must really be 32-bit (PE machine 0x14C), not the x64 host found through DOTNET_ROOT.
+          $fs = [IO.File]::OpenRead("$dir\dotnet.exe"); $br = New-Object IO.BinaryReader($fs)
+          $fs.Position = 0x3C; $pe = $br.ReadInt32(); $fs.Position = $pe + 4; $machine = $br.ReadUInt16(); $fs.Dispose()
+          if ($machine -ne 0x14C) { throw ("x86 dotnet.exe has PE machine 0x{0:X}" -f $machine) }
+          & "$dir\dotnet.exe" --list-runtimes | Where-Object { $_ -match ' 10\.' }
+          # setup-dotnet sets DOTNET_ROOT to the x64 install; x86 apphosts and testhosts must resolve the x86 runtime.
+          Add-Content -Path $env:GITHUB_ENV -Value "DOTNET_ROOT_X86=$dir" -Encoding ascii
+      - name: Repository hygiene and isolation (Windows PowerShell 5.1, same scripts as quick)
+        shell: powershell
+        run: |
+          ./tools/check-repo-hygiene.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./tools/check-issuer-isolation.ps1
+      - name: Build (locked restore, 4 combinations)
+        shell: powershell
+        run: ./build.ps1 -LockedRestore
+      - name: Tests (4 combinations, real process architecture asserted)
+        shell: powershell
+        run: ./test.ps1 -NoBuild
+      - name: Publisher issuer (for the cross-edition license checks)
+        shell: powershell
+        run: dotnet build tools/ParvNegar.Issuer/ParvNegar.Issuer.csproj -c Release --no-restore -nologo
+      - name: Cross-edition interoperability (storage, backup, licensing)
+        shell: powershell
+        run: ./tools/Run-CrossEdition.ps1
+      - name: Issuer isolation (with build outputs)
+        shell: powershell
+        run: ./tools/check-issuer-isolation.ps1
+      - name: Dependency vulnerability audit
+        shell: powershell
+        run: |
+          $o = dotnet list ParvNegar.sln package --vulnerable --include-transitive 2>&1 | Out-String
+          Write-Host $o
+          if ($o -match "has the following vulnerable packages") { exit 1 }
+      - name: Native import analysis
+        shell: powershell
+        run: python tools/check-native-imports.py src/ParvNegar.App/bin/Release tools/ParvNegar.DevTool/bin/Release
+      - name: Qualification evidence record
+        shell: powershell
+        env:
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          EVENT: ${{ github.event_name }}
+          WORKFLOW_SHA: ${{ github.sha }}
+        run: ./tools/ci/Write-QualificationEvidence.ps1 -Repository $env:REPOSITORY -RunId $env:RUN_ID -RunAttempt $env:RUN_ATTEMPT -Event $env:EVENT -Sha $env:WORKFLOW_SHA -OutFile artifacts/qualification/qualification-evidence.json
+      - name: Upload qualification evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: qualification-evidence
+          path: artifacts/qualification/qualification-evidence.json
+          retention-days: 30
+      - name: Test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: artifacts/test-results
+          retention-days: 3
+
+  ci-result:
+    needs: [quick, full-gate]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/ci
+      - name: Aggregate required check
+        shell: pwsh
+        env:
+          QUICK: ${{ needs.quick.result }}
+          MODE: ${{ needs.quick.outputs.mode }}
+          FULL: ${{ needs.full-gate.result }}
+          EVIDENCE: ${{ needs.quick.outputs.evidence_run }}
+        run: |
+          . ./tools/ci/CiPolicy.ps1
+          $r = Get-CiAggregate $env:QUICK $env:MODE $env:FULL
+          Write-Host "quick=$env:QUICK mode=$env:MODE full-gate=$env:FULL evidence_run=$env:EVIDENCE"
+          Write-Host ("QUALIFICATION_STATE=" + $r.State)
+          "### ci-result: $($r.State)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          if (-not $r.Pass) { exit 1 }

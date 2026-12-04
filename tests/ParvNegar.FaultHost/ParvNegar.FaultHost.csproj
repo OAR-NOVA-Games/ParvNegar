@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Test-only child process for crash-safety and data-root guard tests (PHASE-02-REVIEW-FOLLOWUP.md §5, §6).
+    It runs one security operation against a synthetic installation and terminates itself abruptly
+    (Process.Kill, no finally blocks) at a named fault point. Never part of a product build or kit.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>false</IsTestProject>
+    <GenerateProgramFile>false</GenerateProgramFile>
+    <RootNamespace>ParvNegar.FaultHost</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Not a test assembly: no shared xunit helpers (they would clash with the referencing test project's copy). -->
+    <Compile Remove="$(MSBuildThisFileDirectory)..\Shared\*.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ParvNegar.Application\ParvNegar.Application.csproj" />
+  </ItemGroup>
+</Project>
