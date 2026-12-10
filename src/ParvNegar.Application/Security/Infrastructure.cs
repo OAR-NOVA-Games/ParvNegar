@@ -154,6 +154,12 @@ namespace ParvNegar.Application.Security
         public const string ExportPdf = "export.pdf";
         public const string YearPromote = "year.promote";
         public const string YearManage = "year.manage";
+        /// <summary>Full national ID (otherwise masked). Phase 3B, deny by default; existing delegates do not get it.</summary>
+        public const string StudentIdentifierView = "student.identifier.view";
+        /// <summary>Target-group membership and «اولویت ایثارگری» values (otherwise hidden). Phase 3B, deny by default.</summary>
+        public const string StudentSensitiveView = "student.sensitive.view";
+        /// <summary>Changing target-group membership and «اولویت ایثارگری». Phase 3B, deny by default.</summary>
+        public const string StudentSensitiveEdit = "student.sensitive.edit";
         /// <summary>
         /// Full-dataset portable backup. Owner-only (owner decision O-BACKUP-PERM, 2026-11-30): never grantable, and a
         /// legacy grant row with this identifier is ignored by Demand. Permission-scoped exports are a separate future design.
@@ -165,11 +171,11 @@ namespace ParvNegar.Application.Security
         public static readonly string[] Grantable =
         {
             StudentView, StudentCreate, StudentEdit, StudentDeleteRestore, EducationalRecords, PastoralRecords,
-            Documents, Print, ExportPdf, YearPromote, YearManage,
+            Documents, Print, ExportPdf, YearPromote, YearManage, StudentIdentifierView, StudentSensitiveView, StudentSensitiveEdit,
         };
 
         /// <summary>Reserved for future modules: identifiers fixed now, not grantable until the module exists.</summary>
-        public static readonly string[] Reserved = { "report.view", "assessment.manage", "data.import", "attendance.manage" };
+        public static readonly string[] Reserved = { "report.view", "assessment.manage", "data.import", "attendance.manage", "student.identifier.export", "student.sensitive.export" };
 
         // Owner-only operations: never stored as grants, never grantable.
         public const string AccountsManage = "owner.accounts";
@@ -180,10 +186,17 @@ namespace ParvNegar.Application.Security
         public const string LicenseManage = "owner.license";
         public const string SchoolIdentity = "owner.school_identity";
         public const string AuditView = "owner.audit";
+        /// <summary>Scoped correction of a closed academic year (O-08, approved 2026-12-10).</summary>
+        public const string YearCorrection = "owner.year_correction";
+        /// <summary>The «اولویت ایثارگری» value catalog.</summary>
+        public const string PriorityCatalog = "owner.priority_catalog";
+        /// <summary>Assessment-period catalog (EDU-03 / O-02).</summary>
+        public const string AssessmentPeriods = "owner.assessment_periods";
 
         public static readonly string[] OwnerOnly =
         {
             AccountsManage, PermissionsAssign, DelegatePasswordReset, RecoveryManage, BackupCreate, BackupRestore, LicenseManage, SchoolIdentity, AuditView,
+            YearCorrection, PriorityCatalog, AssessmentPeriods,
         };
 
         public static bool IsGrantable(string p) => Array.IndexOf(Grantable, p) >= 0;

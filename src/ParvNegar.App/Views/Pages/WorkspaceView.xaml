@@ -14,6 +14,14 @@
             <WrapPanel Orientation="Horizontal">
                 <WrapPanel x:Name="Nav" Orientation="Horizontal" KeyboardNavigation.TabNavigation="Continue" Margin="0,0,16,0">
                     <Button Style="{StaticResource Button.Nav}" Content="{x:Static vm:Strings.NavHome}" Command="{Binding HomeCommand}" AutomationProperties.AutomationId="NavHome" />
+                    <Button Style="{StaticResource Button.Nav}" Content="{x:Static vm:Strings.NavStudents}" Command="{Binding StudentsCommand}"
+                            Visibility="{Binding ShowStudents, Converter={StaticResource BoolToVisibility}}" AutomationProperties.AutomationId="NavStudents" />
+                    <Button Style="{StaticResource Button.Nav}" Content="{x:Static vm:Strings.NavSchool}" Command="{Binding SchoolCommand}"
+                            Visibility="{Binding ShowSchool, Converter={StaticResource BoolToVisibility}}" AutomationProperties.AutomationId="NavSchool" />
+                    <Button Style="{StaticResource Button.Nav}" Content="{x:Static vm:Strings.NavCatalogs}" Command="{Binding CatalogsCommand}"
+                            Visibility="{Binding ShowSchool, Converter={StaticResource BoolToVisibility}}" AutomationProperties.AutomationId="NavCatalogs" />
+                    <Button Style="{StaticResource Button.Nav}" Content="{x:Static vm:Strings.NavPromotion}" Command="{Binding PromotionCommand}"
+                            Visibility="{Binding ShowPromotion, Converter={StaticResource BoolToVisibility}}" AutomationProperties.AutomationId="NavPromotion" />
                     <Button Style="{StaticResource Button.Nav}" Content="{x:Static vm:Strings.NavAccounts}" Command="{Binding AccountsCommand}"
                             Visibility="{Binding IsOwner, Converter={StaticResource BoolToVisibility}}" AutomationProperties.AutomationId="NavAccounts" />
                     <Button Style="{StaticResource Button.Nav}" Content="{x:Static vm:Strings.NavSecurity}" Command="{Binding SecurityCommand}" AutomationProperties.AutomationId="NavSecurity" />

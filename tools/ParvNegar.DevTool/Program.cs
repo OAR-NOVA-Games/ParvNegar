@@ -137,7 +137,24 @@ namespace ParvNegar.DevTool
               ("$i", stu), ("$n", Program.StudentName), ("$k", ParvNegar.Domain.PersianText.SearchKey(Program.StudentName)));
             X("INSERT INTO enrollment(id, student_id, school_id, academic_year_id, grade, classroom_id, status, snapshot_student_name, snapshot_classroom, snapshot_teacher, snapshot_school_title, created_utc) VALUES ('55555555-5555-4555-8555-555555555555', $st, $s, $y, 3, $c, 0, $n, 'سوم الف', 'آموزگار آزمایشی', $t, 't');",
               ("$st", stu), ("$s", school), ("$y", year), ("$c", cls), ("$n", Program.StudentName), ("$t", Program.Title));
+            // Schema 4 (Phase 3B) records: teacher, identity parts, annual sensitive values, guardian, catalogs and periods.
+            var enr = "55555555-5555-4555-8555-555555555555";
+            X("INSERT INTO teacher(id, school_id, name, created_utc, updated_utc) VALUES ('66666666-6666-4666-8666-666666666666', $s, 'آموزگار آزمایشی', 't', 't');", ("$s", school));
+            X("UPDATE classroom SET teacher_id = '66666666-6666-4666-8666-666666666666' WHERE id = $c;", ("$c", cls));
+            X("UPDATE student SET first_name = 'دانش‌آموز', family_name = 'آزمایشی', school_id = $s WHERE id = $i;", ("$s", school), ("$i", stu));
+            X("INSERT INTO priority_option(id, school_id, label, display_order, created_utc, updated_utc) VALUES ('77777777-7777-4777-8777-777777777777', $s, $l, 1, 't', 't');", ("$s", school), ("$l", SchoolPriority));
+            X("UPDATE enrollment SET target_group = 1, priority_option_id = '77777777-7777-4777-8777-777777777777', follow_up_guardian = 2, notes = $n WHERE id = $e;", ("$n", SchoolNote), ("$e", enr));
+            X("INSERT INTO enrollment_guardian(enrollment_id, relation, name, education, occupation, mobile) VALUES ($e, 2, $g, 'لیسانس', 'آموزگار', '09000000000');", ("$e", enr), ("$g", GuardianName));
+            X("INSERT INTO subject(id, school_id, source_label, created_utc) VALUES ('88888888-8888-4888-8888-888888888888', $s, NULL, 't');", ("$s", school));
+            X("INSERT INTO subject_offering(id, academic_year_id, grade, subject_id, display_name, display_order, applicable, created_utc) VALUES ('99999999-9999-4999-8999-999999999999', $y, 3, '88888888-8888-4888-8888-888888888888', 'درس آزمایشی', 1, 1, 't');", ("$y", year));
+            int order = 0;
+            foreach (var pr in ParvNegar.Domain.AssessmentPeriodRules.Preset(ParvNegar.Domain.AssessmentPreset.SourceTwoPeriods, 1405))
+                X("INSERT INTO assessment_period(id, academic_year_id, name, display_order, start_date, end_date, created_utc) VALUES ($i, $y, $n, $o, $a, $b, 't');",
+                  ("$i", "aaaaaaaa-aaaa-4aaa-8aaa-00000000000" + (++order)), ("$y", year), ("$n", pr.Name), ("$o", order),
+                  ("$a", ParvNegar.Domain.AssessmentPeriodRules.IsoDate(pr.Start)), ("$b", ParvNegar.Domain.AssessmentPeriodRules.IsoDate(pr.End)));
         }
+
+        private const string GuardianName = "مادر آزمایشی", SchoolPriority = "گزینه آزمایشی", SchoolNote = "یادداشت آزمایشی";
 
         public static void Consume(string dir)
         {
@@ -218,10 +235,18 @@ namespace ParvNegar.DevTool
                 if (!string.Equals(name, Program.StudentName, StringComparison.Ordinal)) throw new Exception("student mismatch");
                 var nid = Q(c, "SELECT national_id FROM student;");
                 if (nid != "0000000011") throw new Exception("leading zeros lost");
+                // Schema 4 school records (Phase 3B).
+                if (Q(c, "SELECT name FROM enrollment_guardian WHERE relation = 2;") != GuardianName) throw new Exception("guardian mismatch");
+                if (Q(c, "SELECT p.label || '|' || e.target_group || '|' || e.follow_up_guardian || '|' || e.notes FROM enrollment e JOIN priority_option p ON p.id = e.priority_option_id;")
+                    != SchoolPriority + "|1|2|" + SchoolNote) throw new Exception("annual sensitive values mismatch");
+                if (Q(c, "SELECT group_concat(name, '/') FROM (SELECT name FROM assessment_period ORDER BY display_order);") != "مهر تا آذر/دی تا اسفند") throw new Exception("periods mismatch");
+                if (Q(c, "SELECT s.first_name || '|' || s.family_name || '|' || t.name || '|' || o.display_name FROM student s, classroom k JOIN teacher t ON t.id = k.teacher_id, subject_offering o;")
+                    != "دانش‌آموز|آزمایشی|آموزگار آزمایشی|درس آزمایشی") throw new Exception("identity or catalog mismatch");
+                if (Q(c, "SELECT count(*) FROM pragma_foreign_key_check;") != "0") throw new Exception("foreign keys");
                 var ver = MigrationRunner.CurrentVersion(c);
                 var ic = Q(c, "PRAGMA integrity_check;");
                 if (ic != "ok") throw new Exception("integrity " + ic);
-                return "title/student/leading-zero ID equal, schema " + ver + ", integrity ok";
+                return "title/student/leading-zero ID and school records equal, schema " + ver + ", integrity ok";
             }
         }
 

@@ -32,6 +32,26 @@ namespace ParvNegar.Domain
             return sb.ToString().TrimEnd();
         }
 
+        /// <summary>
+        /// Normalizes entered names and catalog labels for storage: Arabic Yeh and Alef Maksura become Persian Yeh, Arabic Kaf
+        /// becomes Persian Keheh, surrounding white space is removed and inner runs collapse to one space. ZWNJ is kept (it is
+        /// meaningful in Persian). Never used for the configured school home title, which is stored byte for byte.
+        /// </summary>
+        public static string NormalizeLetters(string text)
+        {
+            if (text == null) return null;
+            var sb = new StringBuilder(text.Length);
+            bool lastSpace = false;
+            foreach (char c in text)
+            {
+                char o = c == 'ي' || c == 'ى' ? 'ی' : c == 'ك' ? 'ک' : c;
+                if (char.IsWhiteSpace(o) || char.IsControl(o)) { if (!lastSpace && sb.Length > 0) sb.Append(' '); lastSpace = true; continue; }
+                lastSpace = false;
+                sb.Append(o);
+            }
+            return sb.ToString().TrimEnd();
+        }
+
         /// <summary>ASCII digits to Persian digits for display (e.g., academic-year labels).</summary>
         public static string ToPersianDigits(string text)
         {

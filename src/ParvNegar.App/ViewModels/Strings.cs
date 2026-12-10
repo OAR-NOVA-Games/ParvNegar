@@ -10,7 +10,7 @@ namespace ParvNegar.App.ViewModels
     /// Every customer-facing Persian string, in one place for review (UI-UX-REPORT.md §3 terminology).
     /// Technical exceptions are never shown: results are mapped to these messages.
     /// </summary>
-    public static class Strings
+    public static partial class Strings
     {
         // Shell
         public const string WindowTitle = "پرونگار";
@@ -385,6 +385,9 @@ namespace ParvNegar.App.ViewModels
                 case Permissions.YearPromote: return "انتقال به سال تحصیلی بعد";
                 case Permissions.YearManage: return "مدیریت سال تحصیلی";
                 case Permissions.BackupCreate: return "تهیه نسخه پشتیبان";
+                case Permissions.StudentIdentifierView: return "مشاهده کامل کد ملی";
+                case Permissions.StudentSensitiveView: return "مشاهده جامعه هدف و اولویت ایثارگری";
+                case Permissions.StudentSensitiveEdit: return "ویرایش جامعه هدف و اولویت ایثارگری";
                 default: return id;
             }
         }
@@ -398,6 +401,15 @@ namespace ParvNegar.App.ViewModels
                 case AuditKinds.LoginFailure: return "ورود ناموفق";
                 case AuditKinds.LoginThrottled: return "تأخیر پس از تلاش‌های ناموفق";
                 case AuditKinds.Logout: return "خروج";
+                case AuditKinds.SchoolYear: return "سال تحصیلی";
+                case AuditKinds.SchoolCatalog: return "فهرست‌های مدرسه";
+                case AuditKinds.StudentCreate: return "ثبت دانش‌آموز";
+                case AuditKinds.StudentUpdate: return "ویرایش دانش‌آموز";
+                case AuditKinds.StudentDelete: return "انتقال دانش‌آموز به سطل بازیافت";
+                case AuditKinds.StudentRestore: return "بازگردانی دانش‌آموز";
+                case AuditKinds.EnrollmentChange: return "تغییر ثبت‌نام سالانه";
+                case AuditKinds.PromotionCommit: return "انتقال به سال بعد";
+                case AuditKinds.YearCorrection: return "اصلاح سال بسته";
                 case AuditKinds.SessionLock: return "قفل نشست";
                 case AuditKinds.PasswordChange: return "تغییر رمز عبور";
                 case AuditKinds.PasswordReset: return "تعیین رمز موقت";

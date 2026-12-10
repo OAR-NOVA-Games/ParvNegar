@@ -20,4 +20,8 @@
     <DataTemplate DataType="{x:Type vm:MaintenancePageViewModel}"><p:MaintenanceView /></DataTemplate>
     <DataTemplate DataType="{x:Type vm:LicenseRepairPageViewModel}"><p:LicenseRepairView /></DataTemplate>
     <DataTemplate DataType="{x:Type vm:InterruptedOperationPageViewModel}"><p:InterruptedOperationView /></DataTemplate>
+    <DataTemplate DataType="{x:Type vm:SchoolYearsViewModel}"><p:SchoolYearsView /></DataTemplate>
+    <DataTemplate DataType="{x:Type vm:CatalogsViewModel}"><p:CatalogsView /></DataTemplate>
+    <DataTemplate DataType="{x:Type vm:StudentsViewModel}"><p:StudentsView /></DataTemplate>
+    <DataTemplate DataType="{x:Type vm:PromotionViewModel}"><p:PromotionView /></DataTemplate>
 </ResourceDictionary>

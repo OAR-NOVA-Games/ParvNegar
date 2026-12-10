@@ -97,6 +97,15 @@ namespace ParvNegar.Application.Security
                 result = RollbackIfFrozen(s, res);
                 if (result != AuthResult.Success && result != AuthResult.InterruptedOperationRolledBack) return result;
             }
+            // Business schema upgrades are applied only now, after the generation is settled (never into a database whose
+            // selection is still undecided, such as an ambiguous S3′ source). Transactional: a failure leaves the old version.
+            try { MigrationRunner.Migrate(s.Connection, MigrationRunner.Embedded()); }
+            catch (Exception ex) when (ex is MigrationException || ex is SqliteException)
+            {
+                Audit(AuditKinds.SecurityFailure, s.Account.Id.ToString("D"), "schema", "migration-failed", null);
+                return AuthResult.Failed;
+            }
+            CloseLeftoverCorrections(s);
             var gate = LicenseGate(s);
             if (gate == AuthResult.LicenseInvalid) return gate;
             EvaluateMaintenance(s);
@@ -104,6 +113,20 @@ namespace ParvNegar.Application.Security
             ImportJournal();
             if (s.Mode == SessionMode.Normal) CleanupOrphanEnvelopes();
             return result;
+        }
+
+        /// <summary>Schema 3 holds every table that sign-in, recovery and generation checks read (accounts, installation, journal).</summary>
+        internal const int SecuritySchemaVersion = 3;
+
+        /// <summary>
+        /// At open: verifies applied migrations (refuses a newer or altered schema) without writing, and brings a Phase 2 database
+        /// up to the security schema that the checks below need. Later business migrations wait for <see cref="FinishSignIn"/>.
+        /// </summary>
+        private static void MigrateSecuritySchema(SqliteConnection c)
+        {
+            var all = MigrationRunner.Embedded();
+            if (MigrationRunner.VerifyApplied(c, all) < SecuritySchemaVersion)
+                MigrationRunner.Migrate(c, all.Take(SecuritySchemaVersion).ToList());
         }
 
         private void WriteWitnessFromDatabase(Session s, GenerationResolution res)

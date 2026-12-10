@@ -5,7 +5,7 @@ The scope is unchanged from `docs/phase-02/PHASE-03-PLAN.md` §3: school, academ
 ## Entry gates
 
 1. ~~Phase 3A merged after owner review (PR #4).~~ **Met 2026-12-10:** merge commit `502586b` (PHASE-03A-REPORT §11).
-2. Owner decisions O-07 and O-08 (required student fields, target-group options, values of «اولویت ایثارگری», subjects per grade, enforcement of the national-ID check digit, year closure, copy and purge rules). **Open.** EDU-03 (assessment periods) is also still Open in the SRS.
+2. Owner decisions O-07 and O-08 (required student fields, target-group options, values of «اولویت ایثارگری», subjects per grade, enforcement of the national-ID check digit, year closure, copy and purge rules). ~~**Open.**~~ **Met 2026-12-10:** O-07, O-08 and O-02 / EDU-03 approved by the Phase 3B implementation prompt (`docs/phase-03b/DECISION-REGISTER.md`).
 3. A separate owner-approved Phase 3B implementation prompt.
 4. The open release gates stay open; real student data stays prohibited until they pass:
    - Windows 7, 8.1 and 10 runtime evidence;

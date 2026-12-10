@@ -5,9 +5,9 @@ namespace ParvNegar.Domain
 {
     /// <summary>
     /// National ID kept as a string so leading zeros survive (SRS STU-03). Persian and Arabic-Indic
-    /// digits are normalized to ASCII. Only the structure (exactly 10 digits) is enforced here.
-    /// Check-digit validation, required-ness and the absent-ID exception are pending owner
-    /// decision O-07 and are not enforced.
+    /// digits are normalized to ASCII. Structure (exactly 10 digits) is required when an ID is supplied;
+    /// an invalid check digit is reported, never rejected automatically (O-07, approved 2026-12-10):
+    /// an authorized user must acknowledge it explicitly. The ID stays optional (unknown state).
     /// </summary>
     public sealed class NationalId : IEquatable<NationalId>
     {
@@ -48,6 +48,21 @@ namespace ParvNegar.Domain
             if (c >= '٠' && c <= '٩') return c - '٠';
             return -1;
         }
+
+        /// <summary>Standard check digit: s = sum(d[i] * (10 - i)) for i = 0..8, r = s mod 11; valid when d[9] == (r &lt; 2 ? r : 11 - r).</summary>
+        public bool HasValidCheckDigit
+        {
+            get
+            {
+                int s = 0;
+                for (int i = 0; i < 9; i++) s += (Digits[i] - '0') * (10 - i);
+                int r = s % 11, c = Digits[9] - '0';
+                return r < 2 ? c == r : c == 11 - r;
+            }
+        }
+
+        /// <summary>Masked display form (last two digits only), with Persian digits for the UI.</summary>
+        public string Masked => "********" + Digits.Substring(Length - 2);
 
         public bool Equals(NationalId other) => other != null && string.Equals(Digits, other.Digits, StringComparison.Ordinal);
         public override bool Equals(object obj) => Equals(obj as NationalId);
