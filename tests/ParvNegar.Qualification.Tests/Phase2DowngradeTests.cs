@@ -119,19 +119,33 @@ namespace ParvNegar.Qualification.Tests
             }
         }
 
-        [Fact]
-        public void Phase_2_with_an_old_v1_marker_substituted_before_retirement_still_refuses()
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Phase_2_with_an_old_v1_marker_substituted_before_retirement_still_refuses(bool retainWitness)
         {
             using (var h = new Harness().Setup())
             {
                 var v1 = File.ReadAllBytes(h.Paths.MarkerFile);
+                var sourceRecoveryCode = h.RecoveryCode;
                 Rotate(h); // committed; the legacy generation is retained until the post-commit steps
                 h.Sm.Dispose();
                 Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
                 File.WriteAllBytes(h.Paths.MarkerFile, v1); // an old marker substituted while the retired data still exists
+                if (!retainWitness) File.Delete(GenerationWitness.PathFor(h.Paths));
                 AssertRefusedWithoutChange(h, "change-password"); // the Phase 3A manager is not running: Phase 2 sees the V1 marker
-                Assert.True(h.Sm.Login(Harness.Owner, Harness.OwnerPassword).Ok); // the witness rolls the marker forward again
-                Assert.Equal(AppState.SecurityMaintenance, h.Sm.State);
+                if (retainWitness)
+                {
+                    Assert.True(h.Sm.Login(Harness.Owner, Harness.OwnerPassword).Ok);
+                    Assert.Equal(AppState.SecurityMaintenance, h.Sm.State);
+                }
+                else
+                {
+                    h.RecoveryCode = sourceRecoveryCode;
+                    AssertRefusedWithoutChange(h, "recover");
+                    Assert.Equal(AuthResult.GenerationAmbiguous, h.Sm.Login(Harness.Owner, Harness.OwnerPassword).Result);
+                    Assert.False(h.Sm.HasSession);
+                }
             }
         }
     }

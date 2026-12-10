@@ -46,6 +46,15 @@ namespace ParvNegar.Application.Security
             if (wait > TimeSpan.Zero) { Bytes.Wipe(pw); return new AuthOutcome { Result = AuthResult.Throttled, RetryAfter = wait }; }
             var rk = TypedCode.Decode(recoveryCode, 32, TypedCode.RecoveryKeyPurpose);
             if (rk == null) { Bytes.Wipe(pw); return AuthOutcome.Of(AuthResult.InvalidCode); }
+            return RecoverOwnerCore(canonical, rk, pw);
+        }
+
+        /// <summary>
+        /// Recovery after the inputs are validated. Takes ownership of <paramref name="rk"/> and <paramref name="pw"/> and
+        /// wipes both. Also the fresh successor authentication after an ambiguous-generation completion (ADR-P3A-05).
+        /// </summary>
+        private AuthOutcome RecoverOwnerCore(string canonical, byte[] rk, byte[] pw)
+        {
             if (!KdfGate.Wait(0)) { Bytes.Wipe(pw); Bytes.Wipe(rk); return AuthOutcome.Of(AuthResult.Busy); }
             try
             {

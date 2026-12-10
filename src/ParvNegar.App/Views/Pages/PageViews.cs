@@ -107,6 +107,24 @@ namespace ParvNegar.App.Views.Pages
         }
     }
 
+    /// <summary>Interrupted-operation completion (ADR-P3A-05): key fields are read once and cleared; nothing is copied to the clipboard.</summary>
+    public partial class InterruptedOperationView : UserControl
+    {
+        public InterruptedOperationView() { InitializeComponent(); PageHelpers.FocusFirst(this); }
+
+        private void OnVerify(object sender, RoutedEventArgs e)
+        {
+            ((InterruptedOperationPageViewModel)DataContext).Verify(SourceKey.Password, TargetKey.Password);
+            PageHelpers.Clear(SourceKey, TargetKey);
+        }
+
+        private void OnComplete(object sender, RoutedEventArgs e)
+        {
+            ((InterruptedOperationPageViewModel)DataContext).Complete(Pw1.Password, Pw2.Password);
+            PageHelpers.Clear(Pw1, Pw2);
+        }
+    }
+
     public partial class AccountsView : UserControl
     {
         public AccountsView() { InitializeComponent(); }

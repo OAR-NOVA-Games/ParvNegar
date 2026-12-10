@@ -84,7 +84,8 @@ namespace ParvNegar.App
             MainWindow = main; // ShutdownMode=OnMainWindowClose: from here on, closing the splash never ends the app.
             _monitor = new SessionMonitor(_security, Dispatcher);
             if (smokeDir != null && SmokeFlow.IsPrepare(_args)) { splash.Close(); Shutdown(SmokeFlow.Prepare(_security, smokeDir)); return; }
-            if (smokeDir != null && SmokeFlow.IsFlow(_args)) SmokeFlow.Run(this, main, vm, smokeDir);
+            if (smokeDir != null && SmokeFlow.IsAmbiguousFlow(_args)) SmokeFlow.RunAmbiguous(this, main, vm, smokeDir);
+            else if (smokeDir != null && SmokeFlow.IsFlow(_args)) SmokeFlow.Run(this, main, vm, smokeDir);
             else if (smokeDir != null) SmokeRunner.Attach(this, main, vm, smokeDir);
 
             var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(15) };

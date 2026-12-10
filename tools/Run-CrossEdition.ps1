@@ -95,7 +95,9 @@ function GenStep([string]$producer, $build, [string[]]$genArgs) {
     $line = ($out | Where-Object { $_ -like "GEN_*" } | Select-Object -Last 1)
     if (-not $line) { $line = "GEN_UNKNOWN`tFAIL`texit=$code" }
     $parts = $line -split "`t", 3
-    $status = if ($code -eq 0 -and $parts[1] -eq "PASS") { "PASS" } else { "FAIL" }
+    # gen-interrupt-commit ends by killing its own process (exit -1): that exit is the expected one for that step only.
+    $exitOk = ($code -eq 0) -or ($genArgs[0] -eq "gen-interrupt-commit" -and $code -eq -1 -and $parts[2] -like "* killed at rotation.after-staging-rename")
+    $status = if ($exitOk -and $parts[1] -eq "PASS") { "PASS" } else { "FAIL" }
     if ($status -eq "FAIL") { $script:failures++ }
     $script:lines.Add("$producer`t$($build.Name)`t$($parts[0])`t$status`t$($parts[2])")
     return $out
@@ -123,6 +125,29 @@ for ($i = 0; $i -lt $builds.Count; $i++) {
     foreach ($c in $builds) {
         GenStep $p.Name $c @("gen-verify", $rootDir, $anchors, "heir.synthetic", (Join-Path $dir "heir.pw"), "4", $digest) | Out-Null
     }
+    # ADR-P3A-05: the ambiguous S3' state (real kill right after P6, witness removed) is detected and completed forward
+    # with both recovery keys by other builds, then verified by all four. Once for a rotation, once for a transfer.
+    foreach ($f in "heir2.pw", "heir3.pw", "heir4.pw") { WriteSecret (Join-Path $dir $f) }
+    function RemoveWitness {
+        $w = @(Get-ChildItem $rootDir -Recurse -Filter generation-witness.json -File)
+        if ($w.Count -ne 1) { $script:failures++; $script:lines.Add("$($p.Name)`tscript`tGEN_UNWITNESS`tFAIL`twitness count $($w.Count)"); return }
+        Remove-Item $w[0].FullName -Force
+    }
+    GenStep $p.Name $b1 @("gen-interrupt-commit", $rootDir, $anchors, "heir.synthetic", (Join-Path $dir "heir.pw"), (Join-Path $dir "rk4.txt")) | Out-Null
+    RemoveWitness
+    GenStep $p.Name $b2 @("gen-ambiguous", $rootDir, $anchors, "heir.synthetic", (Join-Path $dir "heir.pw")) | Out-Null
+    GenStep $p.Name $b3 @("gen-complete", $rootDir, $anchors, (Join-Path $dir "rk3.txt"), "heir.synthetic", (Join-Path $dir "rk4.txt"), (Join-Path $dir "heir2.pw"), (Join-Path $dir "rk5.txt")) | Out-Null
+    foreach ($c in $builds) {
+        GenStep $p.Name $c @("gen-verify", $rootDir, $anchors, "heir.synthetic", (Join-Path $dir "heir2.pw"), "5", $digest) | Out-Null
+    }
+    GenStep $p.Name $b2 @("gen-interrupt-commit", $rootDir, $anchors, "heir.synthetic", (Join-Path $dir "heir2.pw"), (Join-Path $dir "rk6.txt"), (Join-Path $dir "heir3.pw"), "heir2.synthetic") | Out-Null
+    RemoveWitness
+    GenStep $p.Name $b3 @("gen-ambiguous", $rootDir, $anchors, "heir.synthetic", (Join-Path $dir "heir2.pw")) | Out-Null
+    GenStep $p.Name $p @("gen-complete", $rootDir, $anchors, (Join-Path $dir "rk5.txt"), "heir2.synthetic", (Join-Path $dir "rk6.txt"), (Join-Path $dir "heir4.pw"), (Join-Path $dir "rk7.txt")) | Out-Null
+    foreach ($c in $builds) {
+        GenStep $p.Name $c @("gen-verify", $rootDir, $anchors, "heir2.synthetic", (Join-Path $dir "heir4.pw"), "6", $digest) | Out-Null
+    }
+    GenStep $p.Name $b1 @("gen-oldkey", $rootDir, $anchors, "heir.synthetic", (Join-Path $dir "rk5.txt")) | Out-Null
     Remove-Item (Join-Path $dir "bootstrap.txt") -Force
 }
 

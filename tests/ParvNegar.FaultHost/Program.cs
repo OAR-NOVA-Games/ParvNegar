@@ -106,6 +106,17 @@ namespace ParvNegar.FaultHost
                         Require(c.Ok, "commit " + c.Result);
                         break;
                     }
+                    case "ambiguous-complete":
+                    {
+                        // ADR-P3A-05: dual-key validation, explicit confirmation, then the standard successor recovery.
+                        var v = sm.ValidateInterruptedGeneration(Get("source_code"), Get("successor"), Get("target_code"));
+                        Require(v.Ok, "validate " + v.Result);
+                        var done = sm.CompleteInterruptedGeneration(Get("new_password"));
+                        Require(done.Ok, "complete " + done.Result + " " + done.RecoveryResult);
+                        File.WriteAllText(Get("shown_code"), done.RecoveryKeyCode);
+                        if (Get("confirm") == "1") Require(sm.ConfirmRecoveryKeySaved(done.RecoveryKeyCode.Split('-').Last()), "confirm");
+                        break;
+                    }
                     case "owner-login":
                         Log("login " + sm.Login(Get("owner"), Get("password")).Result);
                         break;

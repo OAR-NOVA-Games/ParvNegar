@@ -165,15 +165,19 @@ namespace ParvNegar.Application.Tests
                 Assert.True(r.Killed(FaultPoints.RotationAfterStagingRename), r.Log);
                 File.Delete(GenerationWitness.PathFor(h.Paths));
                 h.Restart();
-                Assert.Equal(AuthResult.GenerationInvalid, h.Sm.Login(Harness.Owner, Harness.OwnerPassword).Result);
+                // Fail closed and keep everything; the state is reported as the resolvable ambiguity (ADR-P3A-05), never rolled back.
+                Assert.Equal(AuthResult.GenerationAmbiguous, h.Sm.Login(Harness.Owner, Harness.OwnerPassword).Result);
+                Assert.False(h.Sm.HasSession);
+                Assert.True(Gen.Marker(h).IsLegacy);
                 Assert.Single(Gen.GenerationDirs(h)); // the possibly committed target is kept
             }
         }
 
         /// <summary>
         /// S3′ (final-name target renamed, marker not replaced) followed by a Windows reinstall: the witness is
-        /// unreadable, so a commit cannot be ruled out. Sign-in and recovery fail closed and both generations are kept.
-        /// This is the documented recovery blocker (PHASE-03A-REPORT §8): no automatic selection, no deletion.
+        /// unreadable, so a commit cannot be ruled out. Ordinary sign-in and recovery still fail closed and keep both
+        /// generations: no automatic selection, no deletion. The explicit dual-key forward completion that resolves it
+        /// (ADR-P3A-05, PHASE-03A-REPORT §8 closure) is tested in AmbiguousGenerationTests.
         /// </summary>
         [Fact]
         public void Interrupted_after_the_staging_rename_and_then_reinstalled_fails_closed_and_keeps_both_generations()
@@ -189,7 +193,9 @@ namespace ParvNegar.Application.Tests
                 Assert.Equal(AppState.RecoveryRequired, h.Sm.State);
                 Assert.Equal(AuthResult.Throttled, h.Sm.RecoverOwner(Harness.Owner, h.RecoveryCode, "first attempt after reinstall 1405 ok").Result); // one maximum wait (RECOVERY-POLICY §4)
                 h.Clock.Advance(TimeSpan.FromSeconds(LoginThrottle.MaxDelaySeconds + 1));
-                Assert.Equal(AuthResult.GenerationInvalid, h.Sm.RecoverOwner(Harness.Owner, k0, "old key after reinstall 1405 ok").Result);
+                Assert.Equal(AuthResult.GenerationAmbiguous, h.Sm.RecoverOwner(Harness.Owner, k0, "old key after reinstall 1405 ok").Result);
+                Assert.False(h.Sm.HasSession);
+                Assert.Equal(AuthResult.InvalidCredentials, h.Sm.RecoverOwner(Harness.Owner, r.ShownCode, "new key alone after reinstall 1405").Result);
                 Assert.True(Gen.Marker(h).IsLegacy);
                 Assert.Single(Gen.GenerationDirs(h)); // the confirmed target is kept
                 Assert.True(Directory.Exists(h.Paths.Installed.DataDir)); // the source is kept

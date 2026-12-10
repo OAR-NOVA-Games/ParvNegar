@@ -22,13 +22,17 @@ namespace ParvNegar.App
     internal static class SmokeFlow
     {
         // Random per run: no credential is compiled into the product binary.
-        private static readonly string SyntheticOwnerPassword = RandomPhrase();
+        private static string SyntheticOwnerPassword = RandomPhrase();
         private static readonly string SyntheticDelegatePassword = RandomPhrase();
         private static readonly string SyntheticDelegateOwnPassword = RandomPhrase();
 
         private static string RandomPhrase() => "smoke " + ParvNegar.Security.Bytes.ToHex(ParvNegar.Security.CryptoRandom.Bytes(12));
 
         public static bool IsFlow(string[] args) => args.Any(a => a == "--flow");
+        public static bool IsAmbiguousFlow(string[] args) => args.Any(a => a == "--flow-ambiguous");
+
+        // Synthetic secrets handed from one smoke process to the next; tools/Run-UiSmoke.ps1 deletes them at the end.
+        private const string OwnerPasswordFile = "owner-password.txt", SourceKeyFile = "rk-source.txt", TargetKeyFile = "rk-target.txt";
         public static bool IsPrepare(string[] args) => args.Any(a => a == "--prepare");
 
         /// <summary>Creates the synthetic root's activation request and copies it to &lt;dir&gt;\request.pnreq.</summary>
@@ -139,6 +143,7 @@ namespace ParvNegar.App
                 Step("24-rotation-committed-login", () =>
                 {
                     var r = (RotationPageViewModel)shell.Page;
+                    File.WriteAllText(Path.Combine(dir, SourceKeyFile), r.ShownCode, new UTF8Encoding(false)); // synthetic; for the --interrupt phase
                     r.Confirm(r.ShownCode.Split('-').Last());
                     WaitUntil(() => shell.Page is LoginPageViewModel, 120);
                 });
@@ -189,6 +194,140 @@ namespace ParvNegar.App
                 report.AppendLine("peak_private_bytes\t" + SmokeRunner.PeakPrivateBytes());
                 report.AppendLine("result\t" + (failures == 0 ? "PASS" : "FAIL"));
                 File.WriteAllText(Path.Combine(dir, "ui-flow.tsv"), report.ToString(), new UTF8Encoding(false));
+                File.WriteAllText(Path.Combine(dir, OwnerPasswordFile), SyntheticOwnerPassword, new UTF8Encoding(false));
+                app.Shutdown(failures == 0 ? 0 : 3);
+            }));
+        }
+
+        /// <summary>
+        /// "--flow-ambiguous": after a real kill right after P6 (DevTool gen-interrupt-commit; the product binary has no
+        /// fault hook) and the witness removal, drives the Persian completion flow end to end
+        /// (sign-in refusal, wrong keys, verification, confirmation, replacement key, maintenance) in both themes.
+        /// </summary>
+        public static void RunAmbiguous(System.Windows.Application app, MainWindow main, MainViewModel vm, string dir)
+        {
+            SyntheticOwnerPassword = File.ReadAllText(Path.Combine(dir, OwnerPasswordFile));
+            var k0 = File.ReadAllText(Path.Combine(dir, SourceKeyFile)).Trim();
+            var k1 = File.ReadAllText(Path.Combine(dir, TargetKeyFile)).Trim();
+            var successorPw = RandomPhrase();
+            Run(app, main, vm, dir, "ui-flow-ambiguous.tsv", (shell, sm, step, report) =>
+            {
+                step("33-ambiguous-signin", () =>
+                {
+                    shell.NavigateForState();
+                    var l = (LoginPageViewModel)shell.Page;
+                    if (!l.InterruptedAvailable) throw new InvalidOperationException("completion entry point not offered");
+                    l.Username = "owner.synthetic"; l.Submit(SyntheticOwnerPassword);
+                    if (!(shell.Page is InterruptedOperationPageViewModel)) throw new InvalidOperationException("expected the completion page, got " + shell.Page?.GetType().Name);
+                    report.AppendLine("check\t33-ambiguous-signin\tsession=" + sm.HasSession + "\tstate=" + sm.State);
+                    if (sm.HasSession) throw new InvalidOperationException("a session exists in the ambiguous state");
+                });
+                step("34-ambiguous-wrong-keys", () =>
+                {
+                    var p = (InterruptedOperationPageViewModel)shell.Page;
+                    p.Successor = "owner.synthetic";
+                    p.Verify(k1, k0); // swapped keys
+                    if (!p.HasError || p.IsConfirming) throw new InvalidOperationException("swapped keys accepted");
+                });
+                step("35-ambiguous-verified", () =>
+                {
+                    var p = (InterruptedOperationPageViewModel)shell.Page;
+                    var wait = System.Diagnostics.Stopwatch.StartNew();
+                    while (wait.Elapsed < TimeSpan.FromSeconds(2)) Pump(); // the short wait after the failed attempt in step 34
+                    p.Verify(k0, k1);
+                    if (!p.IsConfirming) throw new InvalidOperationException("verification failed: " + p.Message);
+                });
+                step("36-ambiguous-weak-password", () =>
+                {
+                    var p = (InterruptedOperationPageViewModel)shell.Page;
+                    p.Acknowledged = true;
+                    p.Complete("password12345678", "password12345678");
+                    if (!p.IsConfirming || !p.HasError) throw new InvalidOperationException("weak password not refused");
+                });
+                step("37-ambiguous-replacement-key", () =>
+                {
+                    ((InterruptedOperationPageViewModel)shell.Page).Complete(successorPw, successorPw);
+                    if (!(shell.Page is RecoveryKeyPageViewModel k)) throw new InvalidOperationException("expected the recovery key page, got " + shell.Page?.GetType().Name);
+                    k.RedactForEvidence = true;
+                    report.AppendLine("check\t37-ambiguous-replacement-key\tstate=" + sm.State);
+                });
+                step("38-ambiguous-maintenance", () =>
+                {
+                    var k = (RecoveryKeyPageViewModel)shell.Page; k.Confirm(k.Code.Split('-').Last());
+                    if (!(shell.Page is MaintenancePageViewModel)) throw new InvalidOperationException("expected maintenance, got " + shell.Page?.GetType().Name);
+                });
+                step("39-ambiguous-done", () =>
+                {
+                    ((MaintenancePageViewModel)shell.Page).DeclineCommand.Execute(null);
+                    if (!(shell.Page is WorkspacePageViewModel)) throw new InvalidOperationException("expected the workspace, got " + shell.Page?.GetType().Name);
+                    report.AppendLine("check\t39-ambiguous-done\tstate=" + sm.State);
+                });
+                step("40-ambiguous-old-keys-refused", () =>
+                {
+                    sm.Lock(LockReason.Logout);
+                    Pump();
+                    var r = sm.RecoverOwner("owner.synthetic", k0, RandomPhrase());
+                    report.AppendLine("check\t40-old-source-key\t" + r.Result);
+                    if (r.Ok) throw new InvalidOperationException("old source key still works");
+                    var wait = System.Diagnostics.Stopwatch.StartNew();
+                    while (wait.Elapsed < TimeSpan.FromSeconds(2)) Pump(); // the short wait after that failed attempt
+                    var l = (LoginPageViewModel)shell.Page; l.Username = "owner.synthetic"; l.Submit(successorPw);
+                    if (!(shell.Page is WorkspacePageViewModel)) throw new InvalidOperationException("successor sign-in failed: " + shell.Page?.GetType().Name);
+                });
+                step("41-logout", () => sm.Lock(LockReason.Logout));
+            });
+        }
+
+        /// <summary>Shared harness for an additional flow: steps, both themes, report and exit code.</summary>
+        private static void Run(System.Windows.Application app, MainWindow main, MainViewModel vm, string dir, string reportName,
+            Action<Shell, SessionManager, Action<string, Action>, StringBuilder> steps)
+        {
+            var report = new StringBuilder();
+            int failures = 0;
+            var shell = vm.Shell;
+            void Step(string name, Action action)
+            {
+                try
+                {
+                    action?.Invoke();
+                    Pump();
+                    foreach (var theme in new[] { "light", "dark" })
+                    {
+                        ThemeManager.Apply(theme);
+                        Reposition(main);
+                        Pump();
+                        var file = Path.Combine(dir, "flow", name + "-" + theme + ".png");
+                        try { SmokeRunner.CaptureWindow(main, file); }
+                        catch (InvalidOperationException first)
+                        {
+                            report.AppendLine("retry\t" + name + "-" + theme + "\t" + first.Message);
+                            Reposition(main);
+                            Pump();
+                            SmokeRunner.CaptureWindow(main, file);
+                        }
+                    }
+                    ThemeManager.Apply("light");
+                    var page = shell.Page;
+                    report.AppendLine("step\t" + name + "\tOK\t" + (page == null ? "home" : page.GetType().Name) + (page?.HasError == true ? "\tmessage: error shown" : ""));
+                }
+                catch (Exception ex)
+                {
+                    failures++;
+                    report.AppendLine("step\t" + name + "\tFAIL\t" + ex.GetType().Name + ": " + ex.Message.Replace('\n', ' '));
+                }
+            }
+            main.ContentRendered += (s, e) => main.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                Directory.CreateDirectory(Path.Combine(dir, "flow"));
+                main.WindowState = WindowState.Normal;
+                main.Width = 1100; main.Height = 760;
+                WindowFit.ClampToWorkArea(main);
+                main.Left = SystemParameters.WorkArea.Left + 10; main.Top = SystemParameters.WorkArea.Top + 10;
+                steps(shell, shell.Security, Step, report);
+                report.AppendLine("after_lock_session\t" + shell.Security.HasSession);
+                report.AppendLine("process\t" + (Environment.Is64BitProcess ? "x64" : "x86") + "\t" + System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription);
+                report.AppendLine("result\t" + (failures == 0 ? "PASS" : "FAIL"));
+                File.WriteAllText(Path.Combine(dir, reportName), report.ToString(), new UTF8Encoding(false));
                 app.Shutdown(failures == 0 ? 0 : 3);
             }));
         }

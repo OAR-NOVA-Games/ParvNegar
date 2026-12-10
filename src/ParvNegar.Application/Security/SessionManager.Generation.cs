@@ -130,6 +130,9 @@ namespace ParvNegar.Application.Security
             var g = GenerationStore.Read(s.Connection);
             var src = GenerationStore.All(s.Connection).FirstOrDefault(r => r.Role == "source" && r.SourceGenerationId == g.GenerationId);
             if (src == null) return AuthResult.Success;
+            // The generation is frozen (§18.11) until the rollback commits: a session that ends on a blocked rollback
+            // records its lock or logout in the pre-unlock journal, never in the frozen database.
+            s.Frozen = true;
             if (!s.Account.IsActiveOwner) return AuthResult.MaintenanceInProgress;
             if (!Generations.IsValidGenerationId(src.TargetGenerationId) || src.InstallId != s.InstallId) return AuthResult.GenerationInvalid;
             // A final-name target exists only after P6. Without a verified witness that still names this generation, a
@@ -138,7 +141,9 @@ namespace ParvNegar.Application.Security
             if (Directory.Exists(finalTarget.Dir) && (res.Witness == null || res.Witness.GenerationId != g.GenerationId || res.Witness.GenerationNumber != g.GenerationNumber))
             {
                 _journal.Append(AuditKinds.RotationFailed, src.OpId.ToString("D"), "rollback-uncertain-commit");
-                return AuthResult.GenerationInvalid;
+                // Only the precise ambiguous state (witness absent, one real final-name target, no staging copy) is
+                // reported as such; it can be resolved only by the explicit dual-key forward completion (ADR-P3A-05).
+                return FindAmbiguousCandidate(res)?.Id == src.TargetGenerationId ? AuthResult.GenerationAmbiguous : AuthResult.GenerationInvalid;
             }
             FaultPoints.Hit(FaultPoints.RollbackBeforeDelete);
             bool clean = SafeDelete.Generation(_paths, Generations.Staging(_paths, src.TargetGenerationId, src.TargetGenerationNumber))
@@ -155,6 +160,7 @@ namespace ParvNegar.Application.Security
                 s.Audit.Append(AuditKinds.RotationFailed, s.Account.Id.ToString("D"), src.OpId.ToString("D"), "rolled-back", src.Kind + " interrupted before commit; previous recovery key stays valid", tx: tx);
                 tx.Commit();
             }
+            s.Frozen = false;
             s.Notice = SessionNotice.InterruptedOperationRolledBack;
             return AuthResult.InterruptedOperationRolledBack;
         }

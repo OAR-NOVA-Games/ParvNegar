@@ -42,6 +42,51 @@ namespace ParvNegar.App.ViewModels
         public const string DataFolderLink = "پوشه داده‌های پرونگار یک میان‌بر (پیوند) به جای دیگری است. برای حفظ اطلاعات، برنامه از چنین پوشه‌ای استفاده نمی‌کند. از مدیر رایانه کمک بگیرید.";
 
         // Key generations, rotation, ownership transfer, maintenance and license repair (Phase 3A)
+        // Interrupted security operation that local evidence cannot resolve (ADR-P3A-05)
+        public const string GenerationAmbiguousText = "یک عملیات امنیتی (تعویض کلید یا انتقال مالکیت) درست پیش از ثبت نهایی متوقف شده و این رایانه دیگر نمی‌تواند نشان دهد که ثبت شده است یا نه (مثلاً پس از نصب دوباره ویندوز). برنامه هیچ فایلی را تغییر یا حذف نکرد. برای ادامه، از «تکمیل عملیات امنیتی نیمه‌کاره» استفاده کنید.";
+        public const string InterruptedTitle = "تکمیل عملیات امنیتی نیمه‌کاره";
+        public const string InterruptedOpen = "تکمیل عملیات امنیتی نیمه‌کاره";
+        public const string InterruptedIntro = "روی این رایانه دو نسخه از کلیدهای امنیتی نگه داشته شده است: نسخه قبلی و نسخه جدیدی که عملیات نیمه‌کاره ساخته است. چون شواهد محلی (مثلاً پس از نصب دوباره ویندوز) از بین رفته است، برنامه نمی‌تواند بفهمد عملیات ثبت شده بود یا نه، و هیچ‌کدام را خودکار انتخاب نمی‌کند.";
+        public const string InterruptedWhyBoth = "برای اینکه هیچ نسخه جعلی نتواند جای اطلاعات واقعی مدرسه را بگیرد، هر دو کلید بازیابی لازم است: کلید بازیابی قبلی فقط برای اثبات اینکه عملیات را مالک واقعی شروع کرده بود، و کلید بازیابی جدید برای مالک بعدی. عملیات فقط رو به جلو و فقط برای مالک بعدی کامل می‌شود؛ کلید قبلی به‌تنهایی هرگز نصب را به حالت قبل برنمی‌گرداند.";
+        public const string InterruptedTransferNote = "اگر عملیات «انتقال مالکیت» بوده است، کلید قبلی متعلق به مالک پیشین است. مالک پیشین آن را خودش و جداگانه وارد کند و به مالک جدید نشان ندهد. مالک جدید هم کلید و رمز عبور خودش را محرمانه نگه دارد.";
+        public const string InterruptedKeepKeys = "تا پایان این کار، هیچ‌یک از دو کلید بازیابی را از بین نبرید. اگر یکی از این دو کلید در دسترس نباشد، این نصب بسته می‌ماند و هر دو نسخه حفظ می‌شوند؛ OAR NOVA نیز نمی‌تواند اطلاعات را باز کند.";
+        public const string InterruptedSourceKey = "کلید بازیابی قبلی (پیش از عملیات)";
+        public const string InterruptedSuccessor = "نام کاربری مالک بعدی";
+        public const string InterruptedTargetKey = "کلید بازیابی جدید مالک بعدی";
+        public const string InterruptedCheck = "بررسی";
+        public const string InterruptedVerified = "هر دو کلید و سازگاری کامل دو نسخه بررسی شد. هنوز هیچ تغییری ثبت نشده است.";
+        public const string InterruptedSummaryKind = "نوع عملیات";
+        public const string InterruptedSummaryGenerations = "نسخه کلید";
+        public const string InterruptedConfirmText = "با تأیید، نسخه جدید برای همیشه نسخه معتبر این نصب می‌شود و دیگر به نسخه قبلی برنمی‌گردد. سپس برای مالک بعدی رمز عبور تازه تنظیم و یک کلید بازیابی جایگزین ساخته می‌شود؛ کلید جدید فعلی تا تأیید کلید جایگزین معتبر می‌ماند.";
+        public const string InterruptedConfirmCheck = "می‌دانم که این کار برگشت‌پذیر نیست و می‌خواهم عملیات را کامل کنم.";
+        public const string InterruptedComplete = "تکمیل عملیات";
+        public const string InterruptedConfirmRequired = "برای ادامه، تأیید را علامت بزنید.";
+        public static string InterruptedKind(string kind) => kind == "transfer" ? "انتقال مالکیت" : "تعویض کلید اصلی";
+        public static string InterruptedGenerations(long from, long to) => "از نسخه " + PersianText.ToPersianDigits(from.ToString(System.Globalization.CultureInfo.InvariantCulture)) + " به نسخه " + PersianText.ToPersianDigits(to.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        public const string InterruptedCommittedPending = "نسخه جدید ثبت و انتخاب شد، اما ورود مالک بعدی هنوز تمام نشده است. با نام کاربری مالک بعدی و کلید بازیابی جدید، بازیابی دسترسی مالک را انجام دهید؛ کلید قبلی دیگر کار نمی‌کند.";
+        public const string RotationCommittedPending = "عملیات ثبت شد و کلید بازیابی جدید معتبر است، اما مرحله پایانی آن هنوز انجام نشده است. دوباره وارد شوید تا برنامه آن را کامل کند. این عملیات به حالت قبل برنگشته است.";
+
+        public static string For(InterruptedGenerationOutcome o)
+        {
+            switch (o.Result)
+            {
+                case InterruptedGenerationResult.Success: return null;
+                case InterruptedGenerationResult.NotAvailable: return "این نصب در وضعیتی نیست که این کار لازم باشد، یا پوشه‌های امنیتی آن ناشناخته یا چندگانه‌اند. هیچ تغییری انجام نشد. اگر ورود ممکن نیست، با پشتیبانی تماس بگیرید.";
+                case InterruptedGenerationResult.InvalidCredentials: return "یکی از کلیدهای بازیابی یا نام کاربری مالک بعدی درست نیست.";
+                case InterruptedGenerationResult.InvalidCode: return "یکی از کلیدها نادرست تایپ شده است. نویسه‌ها را با دقت دوباره بررسی کنید.";
+                case InterruptedGenerationResult.Throttled: return "به دلیل تلاش‌های ناموفق، لطفاً " + TimeLeft(o.RetryAfter) + " دیگر دوباره تلاش کنید.";
+                case InterruptedGenerationResult.Busy: return "عملیات قبلی هنوز در حال انجام است. چند لحظه صبر کنید.";
+                case InterruptedGenerationResult.LicenseInvalid: return "مجوز معتبرِ همین نصب روی این رایانه نیست. ابتدا مجوز درست را وارد کنید.";
+                case InterruptedGenerationResult.PasswordPolicy: return For(o.PasswordProblem);
+                case InterruptedGenerationResult.WrongState: return "این کار در وضعیت فعلی امکان‌پذیر نیست. دوباره بررسی را انجام دهید.";
+                case InterruptedGenerationResult.Refused: return "سازگاری دو نسخه یا اصالت نسخه جدید قابل اثبات نیست. برای حفظ اطلاعات، هیچ تغییری انجام نشد و هر دو نسخه نگه داشته شد. با پشتیبانی تماس بگیرید.";
+                case InterruptedGenerationResult.Expired: return "زمان تأیید به پایان رسید یا نشست قفل شد. هیچ تغییری انجام نشد؛ دوباره بررسی را انجام دهید.";
+                case InterruptedGenerationResult.CommitFailed: return "ثبت نهایی انجام نشد و هیچ تغییری ثبت نشد. هر دو نسخه حفظ شده‌اند؛ دوباره تلاش کنید.";
+                case InterruptedGenerationResult.CommittedRecoveryPending: return InterruptedCommittedPending;
+                default: return "عملیات انجام نشد.";
+            }
+        }
+
         public const string GenerationInvalidText = "فایل‌های امنیتی این نصب با هم سازگار نیستند یا ممکن است یک عملیات امنیتی نیمه‌کاره مانده باشد. برای حفظ اطلاعات، برنامه هیچ فایلی را تغییر یا حذف نکرد. پیش از هر اقدامی با پشتیبانی OAR NOVA تماس بگیرید.";
         public const string OperationRolledBack = "عملیات امنیتی قبلی (تعویض کلید یا انتقال مالکیت) پیش از ثبت نهایی متوقف شده بود و به حالت قبل بازگردانده شد. کلید بازیابی جدیدی که در آن عملیات نمایش داده شد معتبر نیست و باید آن را از بین ببرید. کلید بازیابی قبلی که تأیید کرده بودید همچنان معتبر است.";
         public const string SecurityStatusTitle = "وضعیت امنیتی";
@@ -84,6 +129,8 @@ namespace ParvNegar.App.ViewModels
         public const string RetirementBlocked = "حذف فایل‌های نسل قبلی کلید کامل نشد (فایل ناشناخته یا قفل‌شده). تا رفع آن، برنامه در حالت محدود می‌ماند. پس از بستن برنامه‌های دیگر دوباره تلاش کنید یا با پشتیبانی تماس بگیرید.";
         public const string RetirementRetry = "تلاش دوباره";
         public const string LicenseRepairTitle = "ترمیم مجوز";
+        /// <summary>Repair state: the floor is newer than the installed file (a newer file is not necessarily on this computer).</summary>
+        public const string LicenseRepairFloorNewer = "این نصب قبلاً نسخه تازه‌تری از همین مجوز را پذیرفته است و مجوز نصب‌شده از آن قدیمی‌تر است. فایل همان نسخه تازه‌تر یا نسخه‌ای جدیدتر از آن را وارد کنید.";
         public const string LicenseRepairIntro = "مجوز نصب‌شده با آخرین نسخه مجوزی که این نصب پذیرفته است سازگار نیست (قدیمی‌تر یا با محتوای متفاوت). تا نصب مجوز درست، هیچ اطلاعاتی باز نمی‌شود. فایل مجوز تازه‌تر یا همان مجوز قبلی را وارد کنید.";
         public const string SignOut = "خروج از حساب";
 
@@ -107,6 +154,7 @@ namespace ParvNegar.App.ViewModels
                 case RotationResult.WrongCode: return RecoveryKeyConfirmWrong;
                 case RotationResult.RolledBack: return "قفل نشست پیش از ثبت نهایی رخ داد؛ عملیات به حالت قبل بازگشت و کلید بازیابی قبلی معتبر است.";
                 case RotationResult.CommitUncertain: return GenerationInvalidText;
+                case RotationResult.CommittedPendingMaintenance: return RotationCommittedPending;
                 case RotationResult.DeviceUnavailable: return "کلید امنیتی این رایانه در دسترس نیست.";
                 default: return "عملیات انجام نشد.";
             }
@@ -278,6 +326,7 @@ namespace ParvNegar.App.ViewModels
                 case AuthResult.OwnerInvariantViolation: return "اطلاعات حساب مالک در این نصب ناسازگار است. برای حفظ اطلاعات، ورود متوقف شد. با پشتیبانی OAR NOVA تماس بگیرید.";
                 case AuthResult.MaintenanceInProgress: return "مالک نصب در حال انجام یک عملیات امنیتی است یا باید آن را کامل کند. تا پایان آن، ورود حساب‌های دیگر ممکن نیست.";
                 case AuthResult.GenerationInvalid: return GenerationInvalidText;
+                case AuthResult.GenerationAmbiguous: return GenerationAmbiguousText;
                 case AuthResult.InterruptedOperationRolledBack: return OperationRolledBack;
                 default: return "عملیات انجام نشد. اگر تکرار شد، با پشتیبانی تماس بگیرید.";
             }

@@ -72,7 +72,7 @@ namespace ParvNegar.Application.Security
 
                 if (session == null)
                 {
-                    if (failure == AuthResult.OwnerInvariantViolation || failure == AuthResult.GenerationInvalid || failure == AuthResult.MaintenanceInProgress)
+                    if (failure == AuthResult.OwnerInvariantViolation || failure == AuthResult.GenerationInvalid || failure == AuthResult.GenerationAmbiguous || failure == AuthResult.MaintenanceInProgress)
                     {
                         _journal.Append(AuditKinds.LoginFailure, key.Substring(2, 12), failure.ToString());
                         return AuthOutcome.Of(failure);
@@ -177,6 +177,7 @@ namespace ParvNegar.Application.Security
             Interlocked.Exchange(ref _lastActivity, _clock.MonotonicMilliseconds);
             Interlocked.Exchange(ref _lockRequested, 0);
             _generation++;
+            DiscardAmbiguous();
             Volatile.Write(ref _session, s);
         }
 
@@ -293,6 +294,9 @@ namespace ParvNegar.Application.Security
         private bool CompleteLock(LockReason reason)
         {
             bool had = _session != null;
+            // A lock also invalidates a validated, unconfirmed ambiguous-generation completion (ADR-P3A-05).
+            _lockEpoch++;
+            DiscardAmbiguous();
             EndSession(reason, raise: false);
             _state = ComputeState();
             return had;

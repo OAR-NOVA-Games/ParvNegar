@@ -27,6 +27,8 @@ namespace ParvNegar.Application.Security
     {
         Success, InvalidTicket, Unauthorized, WrongState, LicenseInvalid, Busy, InsufficientSpace, IoFailure, AuditBroken,
         Cancelled, PasswordPolicy, InvalidRecipient, InvalidCredentials, Throttled, WrongCode, RolledBack, CommitUncertain, DeviceUnavailable,
+        /// <summary>The marker commit is durable, but P8 (post-commit verification record) did not finish: neither rolled back nor complete; the next Owner sign-in finishes it.</summary>
+        CommittedPendingMaintenance,
     }
 
     public sealed class RotationOutcome
@@ -582,7 +584,7 @@ namespace ParvNegar.Application.Security
                 try { committed = InstallationMarker.Read(_paths.MarkerFile).GenerationId == op.Final.Id; }
                 catch (Exception) { return EndAfterCommit(s, op, RotationResult.CommitUncertain); }
                 if (!committed) { op.Admitted = false; lock (_gate) return Abort(s, op, RotationResult.IoFailure); }
-                return EndAfterCommit(s, op, RotationResult.Success);
+                return EndAfterCommit(s, op, RotationResult.CommittedPendingMaintenance);
             }
         }
 

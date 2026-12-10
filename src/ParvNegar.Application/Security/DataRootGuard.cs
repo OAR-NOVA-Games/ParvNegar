@@ -129,5 +129,9 @@ namespace ParvNegar.Application.Security
         public const string LicenseAfterPendingFile = "license.after-pending-file";
         public const string LicenseAfterFloorCommit = "license.after-floor-commit";
         public const string LicenseAfterPromote = "license.after-promote";
+        // Ambiguous-generation completion (ADR-P3A-05): marker and witness publication.
+        public const string AmbiguousAfterAdmission = "ambiguous.after-admission";
+        public const string AmbiguousAfterMarker = "ambiguous.after-marker";
+        public const string AmbiguousAfterWitness = "ambiguous.after-witness";
     }
 }

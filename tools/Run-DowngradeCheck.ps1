@@ -3,7 +3,8 @@
   Phase 3A downgrade qualification (PHASE-03A-DESIGN §18.6): a REAL Phase 2 build (ParvNegar.FaultHost compiled
   from the reviewed Phase 2 merge commit) tries to sign in and to recover on Phase 3A installations: schema 3 in the
   legacy layout, a rotated installation (marker V2), and an old V1 marker substituted before retirement. It must
-  fail closed with every protected file byte-identical. Synthetic installations only; one run per combination.
+  fail closed with every protected file byte-identical, including when a substituted V1 marker has no usable witness.
+  Synthetic installations only; one run per combination.
   Not part of test.ps1 because it needs the old build (git worktree under artifacts\phase2-src).
 #>
 param(

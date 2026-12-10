@@ -5,7 +5,10 @@
     2. ParvNegar.Issuer issue / issue-provisioning with the DEVELOPMENT key (.local\dev-signing, never committed)
     3. ParvNegar.exe --smoke <out> --flow         drives license -> provisioning -> setup -> recovery key ->
                                                   workspace -> accounts -> security -> settings -> lock -> login ...
-  and captures every screen in both themes. Close other windows first: captures are refused when another
+  and captures every screen in both themes.
+    4. ParvNegar.DevTool gen-interrupt-commit     real process kill right after P6 (the product binary has no fault
+                                                  hook); the script then removes the witness
+    5. ParvNegar.exe --smoke <out> --flow-ambiguous  dual-key completion of the ambiguous state (ADR-P3A-05) Close other windows first: captures are refused when another
   window covers ParvNegar (privacy guard).
 #>
 param(
@@ -41,8 +44,30 @@ if ($LASTEXITCODE -ne 0) { throw "issue-provisioning failed" }
 # The bootstrap code is the last output line; synthetic installation only.
 [IO.File]::WriteAllText("$OutDir\bootstrap.txt", ($prov | Select-Object -Last 1))
 
-$p = Start-Process -FilePath $exe -ArgumentList "--smoke `"$OutDir`" --flow" -PassThru -Wait
-Get-Content "$OutDir\ui-flow.tsv" | ForEach-Object { Write-Host $_ }
-Remove-Item "$OutDir\bootstrap.txt" -Force
-Write-Host "UI_FLOW_EXIT=$($p.ExitCode)"
-exit $p.ExitCode
+$secrets = @("bootstrap.txt", "owner-password.txt", "rk-source.txt", "rk-target.txt")
+try {
+    $p = Start-Process -FilePath $exe -ArgumentList "--smoke `"$OutDir`" --flow" -PassThru -Wait
+    Get-Content "$OutDir\ui-flow.tsv" | ForEach-Object { Write-Host $_ }
+    Write-Host "UI_FLOW_EXIT=$($p.ExitCode)"
+    if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+
+    # ADR-P3A-05: a real process kill right after P6, then the witness is removed (no other change), then the
+    # Persian dual-key completion flow runs end to end in a fresh process.
+    $rid = $Rid; $devTfm = if ($Tfm -like "net48*") { "net48" } else { "net10.0-windows" }
+    $devtool = Join-Path $root "tools\ParvNegar.DevTool\bin\$Configuration\$devTfm\$rid\ParvNegar.DevTool.exe"
+    if (-not (Test-Path $devtool)) { throw "Missing: $devtool" }
+    $anchors = Join-Path $root "src\ParvNegar.App\Config\trust\Development.json"
+    $line = & $devtool gen-interrupt-commit "$OutDir\synthetic-root" $anchors owner.synthetic "$OutDir\owner-password.txt" "$OutDir\rk-target.txt" | Select-Object -Last 1
+    Write-Host "UI_INTERRUPT: $line (exit $LASTEXITCODE)"
+    if ($line -notmatch "^GEN_INTERRUPT_COMMIT\tPASS\t" -or -not (Test-Path "$OutDir\rk-target.txt")) { throw "interrupt phase did not reach the kill point" }
+    $witness = @(Get-ChildItem "$OutDir\synthetic-root" -Recurse -Filter generation-witness.json -File)
+    if ($witness.Count -ne 1) { throw "expected exactly one witness, found $($witness.Count)" }
+    Remove-Item $witness[0].FullName -Force
+    $p = Start-Process -FilePath $exe -ArgumentList "--smoke `"$OutDir`" --flow-ambiguous" -PassThru -Wait
+    Get-Content "$OutDir\ui-flow-ambiguous.tsv" | ForEach-Object { Write-Host $_ }
+    Write-Host "UI_FLOW_AMBIGUOUS_EXIT=$($p.ExitCode)"
+    exit $p.ExitCode
+}
+finally {
+    foreach ($f in $secrets) { Remove-Item (Join-Path $OutDir $f) -Force -ErrorAction SilentlyContinue }
+}

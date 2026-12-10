@@ -230,7 +230,7 @@ namespace ParvNegar.App.ViewModels
         }
 
         public override string Title => Strings.LicenseRepairTitle;
-        public string Status => Strings.For(Sm.License);
+        public string Status => Sm.License != null && Sm.License.Status == ParvNegar.Licensing.LicenseStatus.Superseded ? Strings.LicenseRepairFloorNewer : Strings.For(Sm.License);
         public ICommand ImportCommand { get; }
         public ICommand SignOutCommand { get; }
 
@@ -249,6 +249,79 @@ namespace ParvNegar.App.ViewModels
             try { ImportBytes(FileLimits.ReadSmall(path)); }
             catch (System.IO.InvalidDataException) { Error(Strings.FileTooLarge); }
             catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException) { Error(Strings.FileUnreadable); }
+        }
+    }
+
+    /// <summary>
+    /// Restricted Persian flow for the ambiguous interrupted operation (ADR-P3A-05). Step 1 verifies both recovery keys
+    /// and the successor; nothing is written. Step 2 shows only non-sensitive facts and needs an explicit confirmation and
+    /// the successor's new password. No business data of either generation is ever shown.
+    /// </summary>
+    public sealed class InterruptedOperationPageViewModel : PageViewModel
+    {
+        private string _successor = "";
+        private InterruptedGenerationSummary _summary;
+        private bool _acknowledged;
+
+        public InterruptedOperationPageViewModel(Shell shell, string notice) : base(shell)
+        {
+            BackCommand = new RelayCommand(() => { Sm.CancelInterruptedGeneration(); Shell.NavigateForState(); });
+            CancelCommand = new RelayCommand(() => { Sm.CancelInterruptedGeneration(); Summary = null; Message = null; });
+            if (notice != null) Warn(notice);
+        }
+
+        public override string Title => Strings.InterruptedTitle;
+        public string Successor { get => _successor; set => SetProperty(ref _successor, value); }
+        public bool Acknowledged { get => _acknowledged; set => SetProperty(ref _acknowledged, value); }
+        public InterruptedGenerationSummary Summary
+        {
+            get => _summary;
+            private set
+            {
+                SetProperty(ref _summary, value);
+                OnPropertyChanged(nameof(IsVerifying)); OnPropertyChanged(nameof(IsConfirming));
+                OnPropertyChanged(nameof(KindText)); OnPropertyChanged(nameof(GenerationsText)); OnPropertyChanged(nameof(SuccessorText));
+            }
+        }
+        public bool IsVerifying => _summary == null;
+        public bool IsConfirming => _summary != null;
+        public string KindText => _summary == null ? null : Strings.InterruptedKind(_summary.OperationKind);
+        public string GenerationsText => _summary == null ? null : Strings.InterruptedGenerations(_summary.SourceGenerationNumber, _summary.TargetGenerationNumber);
+        public string SuccessorText => _summary?.SuccessorUsername;
+        public ICommand BackCommand { get; }
+        public ICommand CancelCommand { get; }
+
+        /// <summary>Step 1. The key texts come straight from the input boxes and are not kept by the page.</summary>
+        public void Verify(string sourceKey, string targetKey)
+        {
+            var r = Sm.ValidateInterruptedGeneration(sourceKey, Successor, targetKey);
+            if (!r.Ok) { Error(Strings.For(r)); return; }
+            Summary = r.Summary;
+            Inform(Strings.InterruptedVerified);
+        }
+
+        /// <summary>Step 2: explicit confirmation, new password for the successor, then the standard recovery key presentation.</summary>
+        public void Complete(string password, string repeat)
+        {
+            if (!Acknowledged) { Error(Strings.InterruptedConfirmRequired); return; }
+            if (!string.Equals(password, repeat, StringComparison.Ordinal)) { Error(Strings.PasswordsDiffer); return; }
+            var r = Sm.CompleteInterruptedGeneration(password);
+            if (r.Ok) { Shell.ShowRecoveryKey(r.RecoveryKeyCode, replacesKey: true); return; }
+            if (r.Result == InterruptedGenerationResult.CommittedRecoveryPending)
+            {
+                Shell.Show(new RecoveryPageViewModel(Shell, deviceLost: Sm.State == AppState.RecoveryRequired));
+                Shell.Page?.Warn(Strings.InterruptedCommittedPending);
+                return;
+            }
+            if (r.Result != InterruptedGenerationResult.PasswordPolicy) Summary = null;
+            Error(Strings.For(r));
+        }
+
+        public override void Clear()
+        {
+            Sm.CancelInterruptedGeneration();
+            _summary = null;
+            base.Clear();
         }
     }
 }

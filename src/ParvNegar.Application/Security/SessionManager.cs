@@ -42,6 +42,11 @@ namespace ParvNegar.Application.Security
         GenerationInvalid,
         /// <summary>A previous interrupted key-generation operation was rolled back at this sign-in; the previous recovery key stays valid.</summary>
         InterruptedOperationRolledBack,
+        /// <summary>
+        /// An interrupted key-generation operation reached its final directory name but local evidence cannot show whether it
+        /// committed (ADR-P3A-05). Nothing is changed; only the explicit dual-key forward completion can resolve it.
+        /// </summary>
+        GenerationAmbiguous,
     }
 
     public sealed class AuthOutcome
@@ -567,7 +572,7 @@ namespace ParvNegar.Application.Security
 
         public void Dispose()
         {
-            lock (_gate) EndSession(LockReason.Logout, raise: false);
+            lock (_gate) { EndSession(LockReason.Logout, raise: false); DiscardAmbiguous(); }
             _rootGuard.Dispose();
         }
     }

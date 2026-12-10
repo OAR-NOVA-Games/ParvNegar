@@ -231,6 +231,8 @@ namespace ParvNegar.App.ViewModels
                 : reason == LockReason.Suspend ? Strings.LockReasonSuspend
                 : reason == LockReason.AccountChanged ? Strings.LockReasonAccount : null;
             RecoverCommand = new RelayCommand(() => Shell.Show(new RecoveryPageViewModel(Shell, deviceLost: false)));
+            InterruptedCommand = new RelayCommand(() => Shell.Show(new InterruptedOperationPageViewModel(Shell, null)));
+            InterruptedAvailable = Sm.InterruptedGenerationCompletionAvailable;
         }
 
         public override string Title => LockMessage != null ? Strings.LockedTitle : Strings.LoginTitle;
@@ -239,10 +241,14 @@ namespace ParvNegar.App.ViewModels
         public string Username { get => _username; set => SetProperty(ref _username, value); }
         public bool Remember { get => _remember; set => SetProperty(ref _remember, value); }
         public ICommand RecoverCommand { get; }
+        public ICommand InterruptedCommand { get; }
+        /// <summary>Non-sensitive pre-unlock hint only; the flow itself proves everything (ADR-P3A-05).</summary>
+        public bool InterruptedAvailable { get; }
 
         public void Submit(string password)
         {
             var r = Sm.Login(Username, password);
+            if (r.Result == AuthResult.GenerationAmbiguous) { Shell.Show(new InterruptedOperationPageViewModel(Shell, Strings.GenerationAmbiguousText)); return; }
             bool rolledBack = r.Result == AuthResult.InterruptedOperationRolledBack; // signed in; an interrupted operation was undone
             if (!rolledBack && !Report(r)) return;
             Shell.Settings.RememberedUsername = Remember ? Usernames.Canonicalize(Username) : null;
@@ -274,7 +280,12 @@ namespace ParvNegar.App.ViewModels
             DeviceLost = deviceLost;
             _username = shell.Settings.RememberedUsername ?? "";
             BackCommand = new RelayCommand(() => Shell.NavigateForState(), () => !deviceLost);
+            InterruptedCommand = new RelayCommand(() => Shell.Show(new InterruptedOperationPageViewModel(Shell, null)));
+            InterruptedAvailable = Sm.InterruptedGenerationCompletionAvailable;
         }
+
+        public ICommand InterruptedCommand { get; }
+        public bool InterruptedAvailable { get; }
 
         public override string Title => Strings.RecoveryTitle;
         public bool DeviceLost { get; }
@@ -286,6 +297,7 @@ namespace ParvNegar.App.ViewModels
         {
             if (!string.Equals(password, repeat, StringComparison.Ordinal)) { Error(Strings.PasswordsDiffer); return; }
             var r = Sm.RecoverOwner(Username, recoveryKey, password);
+            if (r.Result == AuthResult.GenerationAmbiguous) { Shell.Show(new InterruptedOperationPageViewModel(Shell, Strings.GenerationAmbiguousText)); return; }
             if (Report(r)) Shell.ShowRecoveryKey(r.RecoveryKeyCode, replacesKey: true);
         }
     }

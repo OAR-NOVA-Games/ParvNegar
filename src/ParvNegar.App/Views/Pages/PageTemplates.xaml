@@ -19,4 +19,5 @@
     <DataTemplate DataType="{x:Type vm:RotationPageViewModel}"><p:RotationView /></DataTemplate>
     <DataTemplate DataType="{x:Type vm:MaintenancePageViewModel}"><p:MaintenanceView /></DataTemplate>
     <DataTemplate DataType="{x:Type vm:LicenseRepairPageViewModel}"><p:LicenseRepairView /></DataTemplate>
+    <DataTemplate DataType="{x:Type vm:InterruptedOperationPageViewModel}"><p:InterruptedOperationView /></DataTemplate>
 </ResourceDictionary>

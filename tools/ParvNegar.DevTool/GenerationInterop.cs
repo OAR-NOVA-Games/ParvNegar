@@ -26,7 +26,10 @@ namespace ParvNegar.DevTool
         private static SessionManager Open(string root, string anchors)
         {
             var bytes = File.ReadAllBytes(anchors);
-            var trust = TrustStore.Load(bytes, TrustEnvironment.Test);
+            // Test anchors (cross-edition runs) or the development anchors of the UI smoke build (Config/trust/Development.json).
+            TrustStore trust;
+            try { trust = TrustStore.Load(bytes, TrustEnvironment.Test); }
+            catch (LicenseFormatException) { trust = TrustStore.Load(bytes, TrustEnvironment.Development); }
             return new SessionManager(new InstallationPaths(root), trust, new WindowsDeviceSignals(), new DpapiLocalMachineProtector(), new SystemClock(),
                 new SessionOptions { Edition = Edition, Architecture = Environment.Is64BitProcess ? "x64" : "x86", Kdf = Program.Kdf });
         }
@@ -108,6 +111,55 @@ namespace ParvNegar.DevTool
                         Console.Out.Flush();
                         Environment.Exit(b.Ok ? 0 : 1);
                         return 1;
+                    }
+                    case "gen-interrupt-commit":
+                    {
+                        // a: root anchors ownerUser ownerPwFile rkOut [heirPwFile [heirUser]]. Prepares a rotation (or a transfer
+                        // to a new heir account), confirms the new key and kills this process right after P6: the staging folder has
+                        // its final name, the marker still selects the source (ADR-P3A-05, state S3′). Real process death.
+                        if (!LoginWait(sm, a[3], Read(a[4])).Ok) return Line("INTERRUPT_COMMIT", false, "login");
+                        bool transfer = a.Length > 6;
+                        if (!sm.Reauthenticate(sm.Token, Read(a[4]), transfer ? SecurityIntent.Transfer : SecurityIntent.Rotation, out var t).Ok) return Line("INTERRUPT_COMMIT", false, "reauth");
+                        var b = transfer
+                            ? sm.BeginTransfer(sm.Token, t, new TransferRecipient { NewUsername = a.Length > 7 ? a[7] : HeirUser, NewDisplayName = "مالک تازه نمونه", NewPassword = Read(a[6]) })
+                            : sm.BeginRotation(sm.Token, t);
+                        if (!b.Ok) return Line("INTERRUPT_COMMIT", false, "begin " + b.Result);
+                        File.WriteAllText(a[5], b.RecoveryKeyCode);
+                        FaultPoints.Hook = p =>
+                        {
+                            if (p != FaultPoints.RotationAfterStagingRename) return;
+                            Line("INTERRUPT_COMMIT", true, (transfer ? "transfer" : "rotation") + " killed at " + p);
+                            Console.Out.Flush();
+                            System.Diagnostics.Process.GetCurrentProcess().Kill();
+                            System.Threading.Thread.Sleep(System.Threading.Timeout.Infinite);
+                        };
+                        var c = sm.ConfirmOperationRecoveryKey(b.RecoveryKeyCode.Split('-').Last());
+                        return Line("INTERRUPT_COMMIT", false, "kill point not reached: " + c.Result);
+                    }
+                    case "gen-ambiguous":
+                    {
+                        // a: root anchors user pwFile: sign-in fails closed with GenerationAmbiguous, no session, offer shown.
+                        var r = LoginWait(sm, a[3], Read(a[4]));
+                        bool ok = r.Result == AuthResult.GenerationAmbiguous && !sm.HasSession && sm.InterruptedGenerationCompletionAvailable;
+                        return Line("AMBIGUOUS", ok, r.Result + " session " + sm.HasSession + " offer " + sm.InterruptedGenerationCompletionAvailable);
+                    }
+                    case "gen-complete":
+                    {
+                        // a: root anchors sourceRkFile successor targetRkFile newPwFile rkOut: dual-key forward completion,
+                        // replacement key confirmed, maintenance (P8) finished by declining the backup offer.
+                        var v = sm.ValidateInterruptedGeneration(Read(a[3]), a[4], Read(a[5]));
+                        if (v.Result == InterruptedGenerationResult.Throttled && v.RetryAfter <= TimeSpan.FromSeconds(10))
+                        {
+                            System.Threading.Thread.Sleep(v.RetryAfter + TimeSpan.FromMilliseconds(200));
+                            v = sm.ValidateInterruptedGeneration(Read(a[3]), a[4], Read(a[5]));
+                        }
+                        if (!v.Ok) return Line("COMPLETE", false, "validate " + v.Result);
+                        var c = sm.CompleteInterruptedGeneration(Read(a[6]));
+                        if (!c.Ok) return Line("COMPLETE", false, "complete " + c.Result);
+                        if (!sm.ConfirmRecoveryKeySaved(c.RecoveryKeyCode.Split('-').Last())) return Line("COMPLETE", false, "confirm");
+                        File.WriteAllText(a[7], c.RecoveryKeyCode);
+                        if (sm.State != AppState.SecurityMaintenance || !sm.DeclineFreshBackup(sm.Token)) return Line("COMPLETE", false, "maintenance " + sm.State);
+                        return Line("COMPLETE", sm.State == AppState.Authenticated, v.Summary.OperationKind + " generation " + sm.GetSecurityStatus(sm.Token).GenerationNumber);
                     }
                     case "gen-resume":
                     {

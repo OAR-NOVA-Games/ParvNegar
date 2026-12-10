@@ -190,6 +190,9 @@ namespace ParvNegar.Application.Security
             return result;
         }
 
+        /// <summary>Current chain head (sequence number and HMAC). Compared with a sealed head during ambiguous-generation completion (ADR-P3A-05).</summary>
+        public void Head(out long headSeq, out byte[] headMac) => ReadState(null, out headSeq, out headMac, out _, out _);
+
         public IReadOnlyList<AuditEvent> Read(int? limit)
         {
             var list = new List<AuditEvent>();
