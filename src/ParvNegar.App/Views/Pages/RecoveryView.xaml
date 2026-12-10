@@ -22,6 +22,9 @@
                     <Button Style="{StaticResource Button.Primary}" IsDefault="True" Content="{x:Static vm:Strings.Recover}" Click="OnSubmit" AutomationProperties.AutomationId="Recover" />
                     <Button Style="{StaticResource Button.Secondary}" Margin="12,0,0,0" Content="{x:Static vm:Strings.Back}" Command="{Binding BackCommand}" />
                 </StackPanel>
+                <Button Style="{StaticResource Button.Nav}" HorizontalAlignment="Center" Margin="0,12,0,0" BorderThickness="0" Background="Transparent"
+                        Content="{x:Static vm:Strings.InterruptedOpen}" Command="{Binding InterruptedCommand}" AutomationProperties.AutomationId="OpenInterrupted"
+                        Visibility="{Binding InterruptedAvailable, Converter={StaticResource BoolToVisibility}}" />
             </StackPanel>
         </Border>
     </ScrollViewer>

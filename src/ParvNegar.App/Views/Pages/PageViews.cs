@@ -11,6 +11,35 @@ namespace ParvNegar.App.Views.Pages
     // controls afterwards; secrets are never stored in view-model properties.
 
     public partial class LicenseView : UserControl { public LicenseView() { InitializeComponent(); } }
+    public partial class LicenseRepairView : UserControl { public LicenseRepairView() { InitializeComponent(); } }
+
+    public partial class RotationView : UserControl
+    {
+        public RotationView() { InitializeComponent(); PageHelpers.FocusFirst(this); }
+
+        private void OnStart(object sender, RoutedEventArgs e)
+        {
+            ((RotationPageViewModel)DataContext).Start(OwnerPw.Password, RecCur.Password, RecNew.Password, RecRep.Password);
+            PageHelpers.Clear(OwnerPw, RecCur, RecNew, RecRep);
+        }
+
+        private void OnConfirm(object sender, RoutedEventArgs e)
+        {
+            ((RotationPageViewModel)DataContext).Confirm(LastGroup.Text);
+            LastGroup.Clear();
+        }
+    }
+
+    public partial class MaintenanceView : UserControl
+    {
+        public MaintenanceView() { InitializeComponent(); }
+
+        private void OnBackup(object sender, RoutedEventArgs e)
+        {
+            ((MaintenancePageViewModel)DataContext).CreateBackup(Pass1.Password, Pass2.Password);
+            PageHelpers.Clear(Pass1, Pass2);
+        }
+    }
     public partial class ProvisioningView : UserControl { public ProvisioningView() { InitializeComponent(); } }
     public partial class InvalidInstallationView : UserControl { public InvalidInstallationView() { InitializeComponent(); } }
     public partial class WorkspaceView : UserControl { public WorkspaceView() { InitializeComponent(); } }
@@ -75,6 +104,24 @@ namespace ParvNegar.App.Views.Pages
             ((RecoveryPageViewModel)DataContext).Submit(KeyBox.Text, Pw1.Password, Pw2.Password);
             PageHelpers.Clear(Pw1, Pw2);
             KeyBox.Clear();
+        }
+    }
+
+    /// <summary>Interrupted-operation completion (ADR-P3A-05): key fields are read once and cleared; nothing is copied to the clipboard.</summary>
+    public partial class InterruptedOperationView : UserControl
+    {
+        public InterruptedOperationView() { InitializeComponent(); PageHelpers.FocusFirst(this); }
+
+        private void OnVerify(object sender, RoutedEventArgs e)
+        {
+            ((InterruptedOperationPageViewModel)DataContext).Verify(SourceKey.Password, TargetKey.Password);
+            PageHelpers.Clear(SourceKey, TargetKey);
+        }
+
+        private void OnComplete(object sender, RoutedEventArgs e)
+        {
+            ((InterruptedOperationPageViewModel)DataContext).Complete(Pw1.Password, Pw2.Password);
+            PageHelpers.Clear(Pw1, Pw2);
         }
     }
 

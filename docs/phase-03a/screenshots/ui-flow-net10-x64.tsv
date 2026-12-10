@@ -1,0 +1,35 @@
+step	01-home	OK	home	action_ms=0
+step	02-license-required	OK	LicensePageViewModel	action_ms=2
+step	03-license-valid	OK	LicensePageViewModel	action_ms=99
+step	04-provisioning	OK	ProvisioningPageViewModel	action_ms=9
+step	05-setup	OK	SetupPageViewModel	action_ms=43
+step	06-setup-weak-password	OK	SetupPageViewModel	action_ms=6	message: error shown
+step	07-recovery-key	OK	RecoveryKeyPageViewModel	action_ms=1302
+step	08-recovery-key-wrong-confirmation	OK	RecoveryKeyPageViewModel	action_ms=0	message: error shown
+step	09-workspace	OK	WorkspacePageViewModel	action_ms=11
+step	10-accounts	OK	WorkspacePageViewModel	action_ms=249
+step	11-security-audit	OK	WorkspacePageViewModel	action_ms=12
+step	12-settings	OK	WorkspacePageViewModel	action_ms=1
+step	13-license-info	OK	WorkspacePageViewModel	action_ms=0
+step	15-lock-inactivity	OK	LoginPageViewModel	action_ms=12
+step	16-login-failed	OK	LoginPageViewModel	action_ms=260	message: error shown
+step	17-delegate-must-change-password	OK	ChangePasswordPageViewModel	action_ms=330
+step	18-delegate-workspace	OK	WorkspacePageViewModel	action_ms=495
+step	19-logout-login	OK	LoginPageViewModel	action_ms=6
+step	20-owner-recovery	OK	RecoveryPageViewModel	action_ms=0
+step	21-security-status	OK	WorkspacePageViewModel	action_ms=311
+step	22-rotation-intro	OK	RotationPageViewModel	action_ms=4
+step	23-rotation-confirm	OK	RotationPageViewModel	action_ms=1236
+step	24-rotation-committed-login	OK	LoginPageViewModel	action_ms=256
+step	25-maintenance-backup-offer	OK	MaintenancePageViewModel	action_ms=296
+step	26-maintenance-done	OK	WorkspacePageViewModel	action_ms=24
+step	27-interrupted-operation-notice	OK	WorkspacePageViewModel	action_ms=1825	message: error shown
+step	28-transfer-intro	OK	RotationPageViewModel	action_ms=1
+check	29-license-repair-state	protected access refused=True	state=LicenseRepairRequired
+step	29-license-repair-state	OK	LicenseRepairPageViewModel	action_ms=590
+step	30-license-repaired	OK	WorkspacePageViewModel	action_ms=30
+step	31-logout	OK	LoginPageViewModel	action_ms=6
+after_lock_session	False
+process	x64	.NET 10.0.12
+peak_private_bytes	406843392
+result	PASS

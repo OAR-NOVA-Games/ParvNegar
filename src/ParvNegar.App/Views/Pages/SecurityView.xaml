@@ -7,6 +7,23 @@
         <StackPanel Margin="24" MaxWidth="980">
             <TextBlock Style="{StaticResource Text.PageTitle}" Text="{x:Static vm:Strings.SecurityTitle}" />
             <p:MessageBanner />
+            <Border Style="{StaticResource Card}" Margin="0,12,16,16" Visibility="{Binding IsOwner, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Text.Section}" Margin="0" Text="{x:Static vm:Strings.SecurityStatusTitle}" />
+                    <Grid Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+                        <TextBlock Style="{StaticResource Text.Small}" Margin="0,0,14,2" Text="{x:Static vm:Strings.KeyGeneration}" />
+                        <TextBlock Grid.Column="1" Style="{StaticResource Text.Small}" Text="{Binding GenerationText}" AutomationProperties.AutomationId="StatusGeneration" />
+                        <TextBlock Grid.Row="1" Style="{StaticResource Text.Small}" Margin="0,0,14,2" Text="{x:Static vm:Strings.RecoveryKeyStatus}" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource Text.Small}" Text="{Binding RecoveryText}" />
+                        <TextBlock Grid.Row="2" Style="{StaticResource Text.Small}" Margin="0,0,14,2" Text="{x:Static vm:Strings.LicenseRevisionLabel}" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" Style="{StaticResource Text.Small}" Text="{Binding LicenseRevisionText}" />
+                        <TextBlock Grid.Row="3" Style="{StaticResource Text.Small}" Margin="0,0,14,2" Text="{x:Static vm:Strings.AwaitingReEnrolment}" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" Style="{StaticResource Text.Small}" Text="{Binding ReEnrolmentText}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
             <WrapPanel Margin="0,12,0,0">
                 <Border Style="{StaticResource Card}" Width="400" Margin="0,0,16,16" VerticalAlignment="Top">
                     <StackPanel>
@@ -26,6 +43,20 @@
                         <TextBlock Style="{StaticResource Text.Section}" Margin="0" Text="{x:Static vm:Strings.RecoveryKeyTitle}" />
                         <TextBlock Style="{StaticResource Text.Body}" Text="{x:Static vm:Strings.RotateRecoveryIntro}" />
                         <Button Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,12,0,0" Content="{x:Static vm:Strings.RecoveryKeyNew}" Command="{Binding RotateCommand}" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" Width="400" Margin="0,0,16,16" VerticalAlignment="Top" Visibility="{Binding IsOwner, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Text.Section}" Margin="0" Text="{x:Static vm:Strings.RotationTitle}" />
+                        <TextBlock Style="{StaticResource Text.Body}" Text="{x:Static vm:Strings.RotationIntro}" />
+                        <Button Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,12,0,0" Content="{x:Static vm:Strings.RotationStart}" Command="{Binding RotateMasterKeyCommand}" AutomationProperties.AutomationId="OpenRotation" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" Width="400" Margin="0,0,16,16" VerticalAlignment="Top" Visibility="{Binding IsOwner, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Text.Section}" Margin="0" Text="{x:Static vm:Strings.TransferTitle}" />
+                        <TextBlock Style="{StaticResource Text.Body}" Text="{x:Static vm:Strings.TransferIntro}" />
+                        <Button Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,12,0,0" Content="{x:Static vm:Strings.TransferStart}" Command="{Binding TransferCommand}" AutomationProperties.AutomationId="OpenTransfer" />
                     </StackPanel>
                 </Border>
             </WrapPanel>

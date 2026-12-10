@@ -148,3 +148,8 @@ Entry names use `[a-z0-9._-/]`, ≤ 200 characters, no leading or trailing `/`, 
 - Any change to §1–§4 bumps the relevant version byte and requires reader support for older versions or an explicit refusal message.
 - KDF parameters travel with each envelope; changing defaults does not break old envelopes.
 - Labels (`ParvNegar/v1/...`) are part of the format; new labels get a new version segment.
+
+## 7. Later changes
+
+- Phase 2: `docs/phase-02/STORAGE-CONTRACT-CHANGES.md`.
+- Phase 3A (schema 3, marker V2, generation directories, witness, backup layout v2): `docs/phase-03a/STORAGE-FORMAT.md`.

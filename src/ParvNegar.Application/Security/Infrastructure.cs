@@ -83,27 +83,56 @@ namespace ParvNegar.Application.Security
     }
 
     /// <summary>Installation marker (not secret, not authoritative for accounts).</summary>
+    /// <summary>
+    /// The installation marker. V1 (Phase 1/2, exact keys) selects the legacy layout, generation id "legacy",
+    /// number 1. V2 (Phase 3A) selects installation\generations\&lt;generation_id&gt; and is the rotation commit point
+    /// (PHASE-03A-DESIGN §18.1-§18.2). The marker is a plaintext locator, never proof of freshness or authority.
+    /// Phase 2 builds accept only V1 exact keys, so they refuse a V2 marker without writing anything.
+    /// </summary>
     public sealed class InstallationMarker
     {
         public const string Format = "PARVNEGAR-INSTALLATION-V1";
+        public const string FormatV2 = "PARVNEGAR-INSTALLATION-V2";
         public Guid InstallId { get; set; }
         public DateTime CreatedUtc { get; set; }
+        public string GenerationId { get; set; } = Generations.LegacyId;
+        public long GenerationNumber { get; set; } = 1;
+        public bool IsLegacy => GenerationId == Generations.LegacyId;
 
-        public byte[] Serialize() => StrictJson.Canonical(JsonValue.Obj(
-            ("created_at", JsonValue.Str(CreatedUtc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture))),
-            ("format", JsonValue.Str(Format)),
-            ("install_id", JsonValue.Str(InstallId.ToString("D")))));
+        public byte[] Serialize()
+        {
+            var created = JsonValue.Str(CreatedUtc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture));
+            if (IsLegacy)
+            {
+                if (GenerationNumber != 1) throw new InvalidOperationException("The legacy layout is generation 1.");
+                return StrictJson.Canonical(JsonValue.Obj(("created_at", created), ("format", JsonValue.Str(Format)), ("install_id", JsonValue.Str(InstallId.ToString("D")))));
+            }
+            if (!Generations.IsValidGenerationId(GenerationId) || GenerationNumber < 2) throw new InvalidOperationException("Invalid generation for marker V2.");
+            return StrictJson.Canonical(JsonValue.Obj(
+                ("created_at", created),
+                ("format", JsonValue.Str(FormatV2)),
+                ("generation_id", JsonValue.Str(GenerationId)),
+                ("generation_number", JsonValue.Int(GenerationNumber)),
+                ("install_id", JsonValue.Str(InstallId.ToString("D")))));
+        }
 
         public static InstallationMarker Read(string path)
         {
             var v = StrictJson.Parse(File.ReadAllBytes(path));
-            v.RequireExactKeys("created_at", "format", "install_id");
-            if (v.Get("format").AsString("format") != Format) throw new LicenseFormatException("installation marker format");
-            return new InstallationMarker
+            var format = v.Get("format").AsString("format");
+            var m = new InstallationMarker();
+            if (format == Format) v.RequireExactKeys("created_at", "format", "install_id");
+            else if (format == FormatV2)
             {
-                InstallId = Guid.ParseExact(v.Get("install_id").AsString("install_id"), "D"),
-                CreatedUtc = DateTime.ParseExact(v.Get("created_at").AsString("created_at"), "yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal),
-            };
+                v.RequireExactKeys("created_at", "format", "generation_id", "generation_number", "install_id");
+                m.GenerationId = v.Get("generation_id").AsString("generation_id");
+                m.GenerationNumber = v.Get("generation_number").AsInteger("generation_number");
+                if (!Generations.IsValidGenerationId(m.GenerationId) || m.GenerationNumber < 2) throw new LicenseFormatException("installation marker generation");
+            }
+            else throw new LicenseFormatException("installation marker format");
+            m.InstallId = Guid.ParseExact(v.Get("install_id").AsString("install_id"), "D");
+            m.CreatedUtc = DateTime.ParseExact(v.Get("created_at").AsString("created_at"), "yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
+            return m;
         }
     }
 

@@ -22,6 +22,10 @@ namespace ParvNegar.Application.Security
         RecoveryKeyConfirmationRequired,
         RecoveryRequired,
         InvalidInstallation,
+        /// <summary>Owner-only restricted state: post-commit verification, fresh-backup offer and retirement of the previous key generation (PHASE-03A-DESIGN §18.3).</summary>
+        SecurityMaintenance,
+        /// <summary>Owner-only restricted state: the license does not satisfy the durable revision floor; only a license import is allowed (§18.8).</summary>
+        LicenseRepairRequired,
     }
 
     public enum LockReason { Explicit, Inactivity, WindowsLock, SessionSwitch, Suspend, Logout, AccountChanged }
@@ -32,6 +36,17 @@ namespace ParvNegar.Application.Security
         PasswordPolicy, WrongState, InvalidCode, InvalidProvisioning, AlreadyInitialized, StaleArtifact, Failed,
         /// <summary>The database has zero or several active Owners (O-MULTIOWNER). Fail closed; nobody signs in.</summary>
         OwnerInvariantViolation,
+        /// <summary>A key-generation operation is in progress or must be finished by the Owner; other accounts wait.</summary>
+        MaintenanceInProgress,
+        /// <summary>The selected key generation is inconsistent (marker, witness or database disagree). Fail closed; nothing is deleted.</summary>
+        GenerationInvalid,
+        /// <summary>A previous interrupted key-generation operation was rolled back at this sign-in; the previous recovery key stays valid.</summary>
+        InterruptedOperationRolledBack,
+        /// <summary>
+        /// An interrupted key-generation operation reached its final directory name but local evidence cannot show whether it
+        /// committed (ADR-P3A-05). Nothing is changed; only the explicit dual-key forward completion can resolve it.
+        /// </summary>
+        GenerationAmbiguous,
     }
 
     public sealed class AuthOutcome
@@ -97,6 +112,7 @@ namespace ParvNegar.Application.Security
         private readonly DataRootGuard _rootGuard;
 
         private LicenseCheck _license;
+        private GenerationResolution _resolution;
         private OwnerProvisioning _pendingProvisioning;
         private Session _session;
         private long _generation;
@@ -151,17 +167,22 @@ namespace ParvNegar.Application.Security
         {
             if (_session != null)
             {
+                // Precedence (PHASE-03A-DESIGN §18.3): license repair, password change, recovery-key confirmation, maintenance.
+                if (_session.Mode == SessionMode.LicenseRepair) return AppState.LicenseRepairRequired;
                 if (_session.Account.MustChangePassword) return AppState.PasswordChangeRequired;
                 if (_session.RecoveryKeyPendingConfirmation) return AppState.RecoveryKeyConfirmationRequired;
+                if (_session.Mode == SessionMode.Maintenance || _session.Rotation != null) return AppState.SecurityMaintenance;
                 return AppState.Authenticated;
             }
-            if (_license == null || !_license.IsValid) return AppState.Unlicensed;
+            if (!LicenseAllowsSignIn()) return AppState.Unlicensed;
             if (Directory.Exists(_paths.InstallationDir) && !_paths.IsInitialized) return AppState.InvalidInstallation;
             if (!_paths.IsInitialized) return _pendingProvisioning != null ? AppState.ProvisioningRequired : AppState.LicensedNotInitialized;
             InstallationMarker marker;
             try { marker = InstallationMarker.Read(_paths.MarkerFile); }
             catch (Exception ex) when (ex is IOException || ex is LicenseFormatException || ex is FormatException) { return AppState.InvalidInstallation; }
-            if (!File.Exists(_paths.Installed.Database)) return AppState.InvalidInstallation;
+            var res = GenerationResolver.Resolve(_paths, _guard);
+            _resolution = res;
+            if (!res.Ok) return AppState.InvalidInstallation;
             if (LoadDeviceSecrets(marker.InstallId).Count == 0) return AppState.RecoveryRequired;
             return AppState.Locked;
         }
@@ -222,9 +243,22 @@ namespace ParvNegar.Application.Security
             {
                 lock (_gate)
                 {
-                    if (_session != null) Audit(AuditKinds.LicenseImport, _session.Account.Id.ToString("D"), check.Claims.LicenseId, "valid", "revision " + check.Claims.LicenseRevision);
-                    AtomicFile.Write(_paths.LicenseFile, file);
-                    AdvanceLicenseBinding(check.Claims);
+                    var s = _session;
+                    if (_paths.IsInitialized && s != null && s.Account.IsActiveOwner && !s.Frozen && s.Rotation == null)
+                        check = ImportLicenseSignedIn(s, file, check);
+                    else if (_paths.IsInitialized)
+                    {
+                        // Initialized installation without an authoritative floor at hand: stage only; the valid installed
+                        // file is never replaced before the encrypted floor accepts the candidate at the next sign-in (§18.8).
+                        AtomicFile.Write(PendingLicenseFile, file);
+                        check.Staged = true;
+                    }
+                    else
+                    {
+                        AtomicFile.Write(_paths.LicenseFile, file);
+                        AdvanceLicenseBinding(check.Claims);
+                    }
+                    _state = ComputeState();
                 }
                 Refresh();
             }
@@ -276,7 +310,9 @@ namespace ParvNegar.Application.Security
         private void RestoreLicenseAnchorFromDatabase(Guid installId, Guid licenseId)
         {
             if (ReadLicenseBinding() != null) return;
-            try { new LicenseBinding { InstallId = installId, LicenseId = licenseId, MaxRevision = 1 }.Write(_paths, _guard); }
+            long floor = 1;
+            lock (_gate) if (_session != null) floor = Math.Max(1, GenerationStore.Read(_session.Connection).LicenseMaxRevision);
+            try { new LicenseBinding { InstallId = installId, LicenseId = licenseId, MaxRevision = floor }.Write(_paths, _guard); }
             catch (IOException) { } // the database binding stays authoritative
         }
 
@@ -429,6 +465,9 @@ namespace ParvNegar.Application.Security
                         Id = ownerId, Username = p.OwnerUsername, DisplayName = p.OwnerUsername, Role = AccountRole.Owner, Status = AccountStatus.Active,
                         EnvelopeId = envId, EnvelopeRevision = 1, MustChangePassword = false, AuthzVersion = 1, CreatedUtc = now,
                     }, null);
+                    // The durable license floor starts with the verified license that this setup is bound to (§18.8).
+                    if (_license != null && _license.IsValid && _license.Claims.LicenseId == p.LicenseId)
+                        GenerationStore.InitializeLicenseFloor(c, tx, _license.Claims.LicenseRevision, _license.PayloadSha256);
                     AuditLog.Initialize(c, tx);
                     var audit = new AuditLog(c, lmk.AuditKey(), _clock);
                     audit.Append(AuditKinds.Setup, ownerId.ToString("D"), p.ProvisioningId, "success", "license " + p.LicenseId, tx: tx);
@@ -443,10 +482,12 @@ namespace ParvNegar.Application.Security
                 Directory.Move(staging, _paths.InstallationDir); // the single publishing step
                 FaultPoints.Hit(FaultPoints.SetupAfterPublish);
 
-                var live = _paths.Installed;
+                var live = Generations.Legacy(_paths);
+                try { new GenerationWitness { InstallId = installId, GenerationId = Generations.LegacyId, GenerationNumber = 1 }.Write(_paths, _guard); }
+                catch (IOException) { } // rewritten from the database at the next sign-in
                 var conn = EncryptedDatabase.Open(live.Database, lmk.DatabaseKey());
                 var account = AccountStore.ById(conn, ownerId);
-                var s = new Session(conn, lmk, account, installId, _clock);
+                var s = new Session(conn, lmk, account, installId, _clock) { Layout = live };
                 lmk = null; // owned by the session now
                 return s;
             }
@@ -505,9 +546,9 @@ namespace ParvNegar.Application.Security
 
         private static string ThrottleKey(string canonicalUsername) => "u:" + Bytes.ToHex(EnvelopeBinding.HashUsername(canonicalUsername ?? "")).Substring(0, 24);
 
-        private IEnumerable<(string path, EnvelopeBinding binding, byte[] bytes)> AccountEnvelopeCandidates(byte[] usernameHash)
+        private IEnumerable<(string path, EnvelopeBinding binding, byte[] bytes)> AccountEnvelopeCandidates(GenerationLayout layout, byte[] usernameHash)
         {
-            var dir = _paths.Installed.AccountsDir;
+            var dir = layout.AccountsDir;
             if (!Directory.Exists(dir)) yield break;
             var found = new List<(string, EnvelopeBinding, byte[])>();
             foreach (var f in Directory.GetFiles(dir, "*.pnke"))
@@ -531,7 +572,7 @@ namespace ParvNegar.Application.Security
 
         public void Dispose()
         {
-            lock (_gate) EndSession(LockReason.Logout, raise: false);
+            lock (_gate) { EndSession(LockReason.Logout, raise: false); DiscardAmbiguous(); }
             _rootGuard.Dispose();
         }
     }
@@ -555,7 +596,7 @@ namespace ParvNegar.Application.Security
     {
         public Session(SqliteConnection c, LocalMasterKey lmk, AccountRecord account, Guid installId, IClock clock)
         {
-            Connection = c; Lmk = lmk; Account = account; InstallId = installId;
+            Connection = c; Lmk = lmk; Account = account; InstallId = installId; _clock = clock;
             AuditKey = lmk.AuditKey();
             Audit = new AuditLog(c, AuditKey, clock);
             Cancellation = new CancellationTokenSource();
@@ -570,6 +611,26 @@ namespace ParvNegar.Application.Security
         public CancellationTokenSource Cancellation { get; }
         public bool RecoveryKeyPendingConfirmation { get; set; }
         public PendingRecoveryKey PendingRecovery { get; set; }
+        /// <summary>The key generation this session unlocked (selected by the marker, verified against the database).</summary>
+        public GenerationLayout Layout { get; set; }
+        public SessionMode Mode { get; set; }
+        public SessionNotice Notice { get; set; }
+        public bool RetirementBlocked { get; set; }
+        /// <summary>The selected generation is frozen by a running rotation or transfer: audit writes go to the pre-unlock journal.</summary>
+        public bool Frozen { get; set; }
+        internal RotationOperation Rotation { get; set; }
+        internal ReauthTicket Ticket { get; set; }
+
+        private readonly IClock _clock;
+
+        /// <summary>Closes the session's database handle (snapshot or backup of the main file). Caller holds the gate.</summary>
+        public void CloseConnection() { Connection?.Dispose(); Connection = null; SqliteConnection.ClearAllPools(); }
+
+        public void ReopenConnection(string database)
+        {
+            Connection = EncryptedDatabase.Open(database, Lmk.DatabaseKey());
+            Audit = new AuditLog(Connection, AuditKey, _clock);
+        }
 
         public void Dispose()
         {

@@ -1,0 +1,89 @@
+<UserControl x:Class="ParvNegar.App.Views.Pages.RotationView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:ParvNegar.App.ViewModels"
+             xmlns:p="clr-namespace:ParvNegar.App.Views.Pages">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <Border Style="{StaticResource Card}" Margin="24" MaxWidth="720" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <StackPanel>
+                <TextBlock Style="{StaticResource Text.PageTitle}" Text="{Binding Title}" AutomationProperties.AutomationId="RotationTitle" />
+
+                <!-- Step 1: consequences, owner re-authentication (and recipient handover for a transfer) -->
+                <StackPanel Visibility="{Binding IsIntro, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Style="{StaticResource Text.Body}" Text="{x:Static vm:Strings.RotationIntro}" Visibility="{Binding IsRotation, Converter={StaticResource BoolToVisibility}}" />
+                    <TextBlock Style="{StaticResource Text.Body}" Text="{x:Static vm:Strings.TransferIntro}" Visibility="{Binding IsTransfer, Converter={StaticResource BoolToVisibility}}" />
+                    <Border Style="{StaticResource Message.Warning}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.Base}" FontSize="13" Foreground="{DynamicResource Brush.Warning}" Text="{x:Static vm:Strings.RotationConsequences}" />
+                            <TextBlock Style="{StaticResource Text.Base}" FontSize="13" Margin="0,6,0,0" Foreground="{DynamicResource Brush.Warning}" Text="{x:Static vm:Strings.TransferNotGuaranteed}"
+                                       Visibility="{Binding IsTransfer, Converter={StaticResource BoolToVisibility}}" />
+                        </StackPanel>
+                    </Border>
+                    <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.ReauthPrompt}" Target="{Binding ElementName=OwnerPw}" />
+                    <PasswordBox x:Name="OwnerPw" AutomationProperties.Name="{x:Static vm:Strings.ReauthPrompt}" AutomationProperties.AutomationId="OwnerReauth" />
+
+                    <StackPanel Visibility="{Binding IsTransfer, Converter={StaticResource BoolToVisibility}}">
+                        <RadioButton Margin="0,14,0,0" Content="{x:Static vm:Strings.TransferRecipientExisting}" IsChecked="{Binding UseExisting}" />
+                        <ComboBox Margin="0,6,0,0" ItemsSource="{Binding Recipients}" SelectedItem="{Binding SelectedRecipient}" DisplayMemberPath="Label"
+                                  IsEnabled="{Binding UseExisting}" AutomationProperties.Name="{x:Static vm:Strings.TransferRecipientExisting}" />
+                        <RadioButton Margin="0,10,0,0" Content="{x:Static vm:Strings.TransferRecipientNew}" IsChecked="{Binding UseNewAccount}" />
+                        <StackPanel Visibility="{Binding UseNewAccount, Converter={StaticResource BoolToVisibility}}">
+                            <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.Username}" Target="{Binding ElementName=NewUser}" />
+                            <TextBox x:Name="NewUser" FlowDirection="LeftToRight" Text="{Binding NewUsername}" AutomationProperties.Name="{x:Static vm:Strings.Username}" />
+                            <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.DisplayName}" Target="{Binding ElementName=NewDisplay}" />
+                            <TextBox x:Name="NewDisplay" Text="{Binding NewDisplayName}" AutomationProperties.Name="{x:Static vm:Strings.DisplayName}" />
+                        </StackPanel>
+                        <Border Style="{StaticResource Message.Warning}">
+                            <TextBlock Style="{StaticResource Text.Base}" FontSize="13" Foreground="{DynamicResource Brush.Warning}" Text="{x:Static vm:Strings.TransferHandover}" />
+                        </Border>
+                        <StackPanel Visibility="{Binding UseExisting, Converter={StaticResource BoolToVisibility}}">
+                            <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.RecipientCurrentPassword}" Target="{Binding ElementName=RecCur}" />
+                            <PasswordBox x:Name="RecCur" AutomationProperties.Name="{x:Static vm:Strings.RecipientCurrentPassword}" />
+                        </StackPanel>
+                        <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.RecipientNewPassword}" Target="{Binding ElementName=RecNew}" />
+                        <PasswordBox x:Name="RecNew" AutomationProperties.Name="{x:Static vm:Strings.RecipientNewPassword}" />
+                        <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.RepeatPassword}" Target="{Binding ElementName=RecRep}" />
+                        <PasswordBox x:Name="RecRep" AutomationProperties.Name="{x:Static vm:Strings.RepeatPassword}" />
+                        <TextBlock Style="{StaticResource Text.Small}" Margin="0,6,0,0" Text="{x:Static vm:Strings.PasswordHint}" />
+                    </StackPanel>
+                    <p:MessageBanner />
+                    <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
+                        <Button Style="{StaticResource Button.Primary}" Content="{x:Static vm:Strings.RotationStart}" Click="OnStart"
+                                Visibility="{Binding IsRotation, Converter={StaticResource BoolToVisibility}}" AutomationProperties.AutomationId="StartRotation" />
+                        <Button Style="{StaticResource Button.Primary}" Content="{x:Static vm:Strings.TransferStart}" Click="OnStart"
+                                Visibility="{Binding IsTransfer, Converter={StaticResource BoolToVisibility}}" AutomationProperties.AutomationId="StartTransfer" />
+                        <Button Style="{StaticResource Button.Secondary}" Margin="10,0,0,0" Content="{x:Static vm:Strings.RotationCancel}" Command="{Binding CancelCommand}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Working: real stages only -->
+                <StackPanel Visibility="{Binding IsWorking, Converter={StaticResource BoolToVisibility}}" Margin="0,12,0,0">
+                    <TextBlock Style="{StaticResource Text.Base}" FontSize="15" Text="{Binding ProgressText}" AutomationProperties.AutomationId="RotationProgress" />
+                    <ProgressBar IsIndeterminate="True" Height="6" Margin="0,10,0,0" />
+                    <TextBlock Style="{StaticResource Text.Small}" Margin="0,8,0,0" Text="{x:Static vm:Strings.RotationProgress}" />
+                </StackPanel>
+
+                <!-- Confirmation of the new recovery key (before the commit) -->
+                <StackPanel Visibility="{Binding IsConfirm, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Style="{StaticResource Text.Body}" Text="{x:Static vm:Strings.RotationConfirmIntro}" />
+                    <TextBox Style="{StaticResource Text.Code}" Margin="0,16,0,0" Text="{Binding DisplayCode, Mode=OneWay}" ContextMenu="{x:Null}"
+                             AutomationProperties.Name="{x:Static vm:Strings.RecoveryKey}" AutomationProperties.AutomationId="RotationRecoveryKeyCode" />
+                    <Border Style="{StaticResource Message.Warning}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.Base}" FontSize="14" Foreground="{DynamicResource Brush.Warning}" Text="{x:Static vm:Strings.RecoveryKeyWarning}" />
+                            <TextBlock Style="{StaticResource Text.Base}" FontSize="13" Margin="0,4,0,0" Foreground="{DynamicResource Brush.Warning}" Text="{x:Static vm:Strings.CopyToClipboardWarning}" />
+                        </StackPanel>
+                    </Border>
+                    <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.RecoveryKeyConfirmPrompt}" Target="{Binding ElementName=LastGroup}" />
+                    <TextBox x:Name="LastGroup" MaxLength="12" Width="180" HorizontalAlignment="Left" FlowDirection="LeftToRight" FontFamily="{StaticResource Font.Code}"
+                             AutomationProperties.Name="{x:Static vm:Strings.RecoveryKeyConfirmPrompt}" AutomationProperties.AutomationId="RotationLastGroup" />
+                    <p:MessageBanner />
+                    <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
+                        <Button Style="{StaticResource Button.Primary}" IsDefault="True" Content="{x:Static vm:Strings.RotationCommit}" Click="OnConfirm" AutomationProperties.AutomationId="CommitRotation" />
+                        <Button Style="{StaticResource Button.Secondary}" Margin="10,0,0,0" Content="{x:Static vm:Strings.RotationCancel}" Command="{Binding CancelCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </ScrollViewer>
+</UserControl>
