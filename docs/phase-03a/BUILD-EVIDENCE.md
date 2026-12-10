@@ -77,3 +77,20 @@ The local SHA-256 manifest `artifacts/logs/phase-03a-closure-inputs.sha256` reco
 Local logs are under `artifacts/logs/phase-03a-closure-*.log`. The unfiltered test run took about 19 minutes on Windows 11 Home x64 (10.0.26300) with .NET SDK 10.0.401. The kit and native import scan provide development evidence for these runs. Actual runtime qualification of older Windows versions and a genuine x86 OS remains a separate release gate.
 
 The storage-test correction in TEST-EVIDENCE §3.6 rebuilt all four targets with locked restore and zero warnings. The earlier product qualification is tied to the product inputs, which are identical according to the input manifest. The rebuild embeds the newer Git revision. The rebuilt app and storage-test binary hashes are listed in `artifacts/logs/phase-03a-storage-spill-binaries.sha256`, manifest SHA-256 `0b5fbb05794866fbd72bd76e7d98cf5846a79299fc923b5ed4bda64a8c144a7f`.
+
+The "Complete test matrix" row above applies to the `42731f9` inputs. After the storage-test correction, the local four-target figure was reconciled from four fresh Storage suites and 20 unchanged project runs; the memory-interrupted rerun is INCOMPLETE (TEST-EVIDENCE §3.6).
+
+## 5. Final hosted qualification and merge (2026-12-10)
+
+| Item | Value |
+|---|---|
+| Approved head | `f35d7d7754de2384cb07e17e464d43462927a47a` |
+| Reviewed base | `9cc5a1ce10c21fbab876718ed4f49c9fb0f53330` |
+| Qualified merge ref | `a5485f2c4ef72ab052f24d10fd59b91cbd30e1d6`, tree `85cc3cb936a097f7b7b32ecc19783dbeab7d9442` |
+| Hosted full gate | [48538275298](https://github.com/OAR-NOVA-Games/ParvNegar/actions/runs/48538275298): locked four-target build `BUILD_OK`; 1,778 unfiltered executions (446/446/443/443), zero failed, zero skipped (TEST-EVIDENCE §3.7) |
+| Merge readiness | `Test-MergeReadiness.ps1 -Pr 4`: `MERGE_READY` for this head and base, exit 0 |
+| Merge commit | `502586b29e5538c60dc6e4fd1513fda23d2fa1fa`, normal merge, 2026-12-10 14:03:25 UTC; parents `9cc5a1c` (first) and `f35d7d7` (second) |
+| Tree equality | Merge commit tree = approved head tree = qualified merge ref tree (`85cc3cb9…`) |
+| Post-merge run | [48563250649](https://github.com/OAR-NOVA-Games/ParvNegar/actions/runs/48563250649): `quick` passed, `full-gate` skipped, `ci-result` passed, `FULL_VALIDATION_SATISFIED_BY_EVIDENCE` from run 48538275298 |
+
+This hosted run is the decisive qualification of the merged source. The local results in §4 are supporting evidence. Windows 11 is the only operating system with runtime evidence; the release gates in PHASE-03A-REPORT §10 stay NOT RUN.

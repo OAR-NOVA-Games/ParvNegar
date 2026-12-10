@@ -1,9 +1,11 @@
 # Phase 3A report: cryptographic lifecycle, LMK rotation and ownership transfer
 
-- **Status:** the original Phase 3A implementation was locally and remotely qualified on December 4. The December 10 recovery-gap amendment is implemented and its qualification is tracked in §8a. Owner merge review is required for PR #4.
+- **Status:** **merged and closed for development** on 2026-12-10 (PR #4, merge commit `502586b`). Commercial release stays blocked by the platform and release gates in §10.
 - **Baseline:** `9cc5a1c`.
-- **December 4 qualified source:** `3cc4783fe8ba9862d9e83471869028ed0b4e1435`.
-- **December 4 hosted run:** [47414779035](https://github.com/OAR-NOVA-Games/ParvNegar/actions/runs/47414779035), on PR head `687d7fa`.
+- **Approved and merged head:** `f35d7d7754de2384cb07e17e464d43462927a47a`. The December 10 recovery-gap amendment is included (D-3A-11, §8).
+- **Decisive hosted qualification:** [48538275298](https://github.com/OAR-NOVA-Games/ParvNegar/actions/runs/48538275298) on the merge ref `a5485f2` (`f35d7d7` into `9cc5a1c`): locked build of all four targets, 1,778 unfiltered test executions, zero failed, zero skipped (§11).
+- **Merge:** see §11 for the merge commit, its parents, tree equality and the post-merge run.
+- **History:** December 4 qualified source `3cc4783fe8ba9862d9e83471869028ed0b4e1435`; December 4 hosted run [47414779035](https://github.com/OAR-NOVA-Games/ParvNegar/actions/runs/47414779035) on the earlier PR head `687d7fa`. It was superseded by the recovery-gap amendment.
 
 ## 1. Executive summary
 
@@ -17,7 +19,8 @@
   - cross-edition 237/237;
   - real Phase 2 binaries refuse every Phase 3A state;
   - UI evidence PASS on Modern x64 and Legacy x86.
-- **Remaining:** hosted qualification for the recovery-gap amendment, owner merge review, and the platform release gates (§10).
+- **December 10 final results:** 1,778 hosted test executions (446, 446, 443 and 443 per target), zero failed, zero skipped; cross-edition 297/297; Phase 2 downgrade 16/16; four locked builds; UI smoke on Modern x64 and Legacy x86 in Light and Dark (§8a).
+- **Remaining:** the platform and release gates (§10) and the Phase 3B entry decisions (§12).
 
 ## 2. PR #3 and baseline
 
@@ -111,7 +114,8 @@ Without the witness, local evidence cannot tell "never committed" from "committe
 | Gate | Result |
 |---|---|
 | Unit and crash tests (Application, net10 x64) | 203 / 203 passed, including 24 new test cases in `AmbiguousGenerationTests` and 2 updated `GenerationCrashTests` |
-| All four combinations (`test.ps1 -NoBuild`) | 1,778 passed, zero failed, zero skipped. 446 per Modern target and 443 per Legacy target (TEST-EVIDENCE §3.5). |
+| All four combinations, hosted (decisive) | Run 48538275298 on the merge ref `a5485f2` of the merged head `f35d7d7`: 1,778 unfiltered executions passed, zero failed, zero skipped. 446 per Modern target and 443 per Legacy target, x86 included (TEST-EVIDENCE §3.7) |
+| All four combinations, local (`test.ps1 -NoBuild`) | 1,778 passed on `42731f9` inputs (TEST-EVIDENCE §3.5). After the storage-test correction the local figure was **reconciled**, not rerun in full: a memory-interrupted rerun was replaced by four fresh Storage suites plus the earlier results of 20 unchanged project runs (TEST-EVIDENCE §3.6). The two local runs that stopped under memory pressure are INCOMPLETE and are not counted as passes |
 | Cross-edition (`Run-CrossEdition.ps1`) | 297 / 297 PASS: the earlier 237 rows unchanged, plus 60 rows for a real kill right after P6 by one build, detection by a second build, dual-key completion by a third and verification by all four. Run once for a rotation and once for a transfer per producer (CROSS-EDITION-EVIDENCE §5) |
 | Real Phase 2 downgrade | 16 / 16 PASS, four cases on each of four combinations. Includes the stale V1 marker with the witness missing. Protected files stayed byte-identical (TEST-EVIDENCE §3.5). |
 | UI smoke, Persian RTL, Light and Dark | Modern x64 and Legacy x86: PASS (steps 01–31 and 33–41, real DevTool kill after P6, witness removed). Legacy passed with a short synthetic output path after an I/O failure on the first attempt. See UI-UX-REPORT §8. |
@@ -119,33 +123,59 @@ Without the witness, local evidence cannot tell "never committed" from "committe
 
 The other local gates passed, including compatibility kit and smoke, dependency audit, native imports, privacy and issuer isolation, CI self-tests, and the expected rejection of the development build by the production release-profile check. See BUILD-EVIDENCE §4 for terminal exit codes, hashes and log names.
 
-The first hosted run on the amendment hit a Modern x86 storage test failure. Its FILE-mode positive control depended on a temp-directory watcher. The revised test uses SQLite's own spill-byte counter for both modes and retains the positive control. See TEST-EVIDENCE §3.6.
+The first hosted run on the amendment ([48527015666](https://github.com/OAR-NOVA-Games/ParvNegar/actions/runs/48527015666), head `edebe48`) failed one Modern x86 storage test. Its FILE-mode positive control depended on a temp-directory watcher. The revised test uses SQLite's own spill-byte counter for both modes and retains the positive control. See TEST-EVIDENCE §3.6. That failure is kept as history; the complete run 48538275298 on the corrected head superseded it.
 
 ## 9. CI and budget
 
-**CI-2 unchanged.** One ready-for-review full gate on the final head. Measured durations and the estimated private-repository cost are in the PR description (approximately $0.13–$0.19 per full run, as measured in Phase 2; one run planned for this phase).
+**CI-2 unchanged.** All four build targets stay in the full gate. Planning target 200 and warning 300 Linux-minute equivalents per month (CI-TARGET) are unchanged.
+
+One full gate per final head was planned. The amendment needed two full hosted runs on December 10, because the first failed (§8a). The quick and result-only runs, including cancelled superseded runs, ran on Linux.
+
+| December 10 runs (`feat/phase-03a` and the post-merge push) | Windows minutes | Linux minutes |
+|---|---:|---:|
+| 48527015666, full gate on `edebe48` (failed) | 42 | 2 |
+| 48538275298, full gate on `f35d7d7` (passed) | 25 | 2 |
+| Four quick, cancelled or result-only runs (48497911760, 48526988933, 48536392383, 48538261068) and the post-merge run 48563250649 | 0 | 10 |
+| **Total** | **67** | **14** |
+
+Minutes are job durations rounded up per job, as GitHub rounds them. Under the existing planning convention (Windows counted at 2×), this is **148 Linux-minute equivalents**. That is a planning figure, not verified billing usage.
+
+**Cost:** the repository is public. GitHub's billing documentation states that standard GitHub-hosted runners are free in public repositories and do not reduce the included usage (checked 2026-12-10: "GitHub Actions billing" and "Actions runner pricing" on docs.github.com). The actual charge for these runs is therefore expected to be $0. For reference only, the same minutes at the published private-repository rates ($0.010 per Windows 2-core minute, $0.006 per Linux 2-core minute) would be about $0.75. The earlier "$0.13–$0.19 per full run" figure from Phase 2 is not reused, because it does not match these rates. The run timing API reported zero billable milliseconds. That figure is not used to infer included-allowance usage. Billing settings were not changed.
 
 ## 10. Residual risks and platform gates (NOT RUN unless stated)
 
-- Windows 7 SP1, 8.1 and 10, and a genuine 32-bit Windows.
+Evidence so far comes from Windows 11 only. Process-kill crash tests do not prove durability on a real power loss. These release gates stay **NOT RUN**:
+
+- Windows 7 SP1, 8.1 and 10, and a genuine 32-bit Windows (WOW64 on Windows 11 does not qualify it).
 - A 2 GB / dual-core PC.
-- Physical DPI and screen reader.
-- Real multi-account use, and real Windows lock and suspend during a rotation.
-- Physical power loss (a VM hard reset is a release gate).
+- Physical DPI and a screen reader.
+- Real use with several Windows accounts, and real Windows lock and suspend during a rotation.
+- Long synthetic data paths. The first Legacy x86 UI smoke failed on a long output path and passed on a shorter one (UI-UX-REPORT §8). Long-path robustness belongs to platform qualification.
+- A VM hard reset or physical power loss during a rotation, including directory-rename durability.
 - Kills inside native calls other than the timed rekey kill.
-- Full-folder rollback; a hostile writer reverting both the marker and the witness before retirement.
+
+Accepted limitations (THREAT-MODEL T-05, T-29, T-32, T-35, T-36, T-38; ADR-P3A-05; D-3A-03):
+- A full-folder rollback; a hostile writer reverting both the marker and the witness before retirement; a local administrator; a holder of an old recovery key with write access inside the retirement window.
 - A license floor lost before migration.
+- No separate old audit MAC key is kept for re-signing historical records.
+- **D-3A-11 availability limit:** if either required recovery key (RK_G or RK′) is lost in the ambiguous S3′ state, the installation stays closed and both generations are kept. There is no support backdoor and no manual database editing procedure.
+
+Cosmetic backlog: in the Dark theme the Security page scroll bar keeps the light system style (UI-UX-REPORT).
 
 ## 11. Repository and PR status
 
-- **Branch:** `feat/phase-03a`, PR #4. The December 4 hosted gate covered `687d7fa`. The recovery-gap amendment requires a new hosted full gate on the exact final integration inputs, followed by the merge-readiness check.
-- **No merge,** no Phase 3B, no production keys or licenses, no releases, no visibility or billing change.
+- **PR #4** ([link](https://github.com/OAR-NOVA-Games/ParvNegar/pull/4)): merged 2026-12-10 14:03:25 UTC with a normal merge commit, after an owner-authorized exact-state preflight. `Test-MergeReadiness.ps1 -Pr 4` reported `MERGE_READY` for head `f35d7d7` and base `9cc5a1c`, citing run 48538275298.
+- **Merge commit:** `502586b29e5538c60dc6e4fd1513fda23d2fa1fa`. First parent `9cc5a1ce10c21fbab876718ed4f49c9fb0f53330` (reviewed `main`); second parent `f35d7d7754de2384cb07e17e464d43462927a47a` (approved head).
+- **Tree equality:** the merge commit's tree `85cc3cb936a097f7b7b32ecc19783dbeab7d9442` equals the approved head's tree and the tree of the qualified merge ref `a5485f2c4ef72ab052f24d10fd59b91cbd30e1d6`.
+- **Post-merge CI:** push run [48563250649](https://github.com/OAR-NOVA-Games/ParvNegar/actions/runs/48563250649) on `502586b`: `quick` passed, `full-gate` skipped, `ci-result` passed with `QUALIFICATION_STATE=FULL_VALIDATION_SATISFIED_BY_EVIDENCE`, reusing the verified evidence of run 48538275298.
+- **History:** P3A-MERGE-HOLD kept the earlier December 4 head `687d7fa` from merging. The hold was released for `f35d7d7` only.
+- No Phase 3B work, no production keys or licenses, no releases, no visibility or billing change.
 
 ## 12. Outstanding owner decisions
 
-1. Merge of PR #4 (the recovery gap of §8 is closed by D-3A-11; merge stays on hold until the owner reviews the closure, P3A-MERGE-HOLD).
-2. Phase 3B entry decisions O-07 and O-08 (still pending; no student-management work started).
+1. Phase 3B entry decisions O-07 and O-08 (pending; no student-management work started).
+2. The platform and release gates of §10 before any commercial release or real student data.
 
 ## 13. Phase 3B readiness
 
-Phase 3B can start after the merge and the decisions in §12. Real student data stays prohibited until the release gates in §10 pass (PHASE-03B-PLAN).
+Phase 3A is merged. Phase 3B can start after the decisions in §12 and a separate implementation prompt. Real student data stays prohibited until the release gates in §10 pass (PHASE-03B-PLAN).
