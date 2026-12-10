@@ -75,3 +75,5 @@ The local SHA-256 manifest `artifacts/logs/phase-03a-closure-inputs.sha256` reco
 | Repository hygiene and issuer isolation | `HYGIENE_OK`, `ISOLATION_OK` | 0 per script |
 
 Local logs are under `artifacts/logs/phase-03a-closure-*.log`. The unfiltered test run took about 19 minutes on Windows 11 Home x64 (10.0.26300) with .NET SDK 10.0.401. The kit and native import scan provide development evidence for these runs. Actual runtime qualification of older Windows versions and a genuine x86 OS remains a separate release gate.
+
+The storage-test correction in TEST-EVIDENCE §3.6 rebuilt all four targets with locked restore and zero warnings. The earlier product qualification is tied to the product inputs, which are identical according to the input manifest. The rebuild embeds the newer Git revision. The rebuilt app and storage-test binary hashes are listed in `artifacts/logs/phase-03a-storage-spill-binaries.sha256`, manifest SHA-256 `0b5fbb05794866fbd72bd76e7d98cf5846a79299fc923b5ed4bda64a8c144a7f`.

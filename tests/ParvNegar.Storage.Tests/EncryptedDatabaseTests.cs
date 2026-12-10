@@ -5,11 +5,11 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Threading;
 using Microsoft.Data.Sqlite;
 using ParvNegar.Security;
 using ParvNegar.Storage;
 using ParvNegar.Tests.Shared;
+using SQLitePCL;
 using Xunit;
 
 namespace ParvNegar.Storage.Tests
@@ -180,34 +180,37 @@ namespace ParvNegar.Storage.Tests
             using (var d = new TempDir("db"))
             {
                 var key = CryptoRandom.Bytes(32);
-                var tmp = Path.GetTempPath();
                 using (var c = EncryptedDatabase.Create(d.File("a.db"), key))
                 {
-                    using (var tx = c.BeginTransaction()) { InsertCanaries(c, 20000, tx); tx.Commit(); }
+                    const int rows = 20000;
+                    const int tempBufferSpill = 13; // SQLITE_DBSTATUS_TEMPBUF_SPILL, in bytes
+                    using (var tx = c.BeginTransaction()) { InsertCanaries(c, rows, tx); tx.Commit(); }
                     EncryptedDatabase.Exec(c, "PRAGMA cache_size=-256;"); // 256 KiB cache forces spill for the sort
 
-                    int Created(string store)
+                    int SortSpillBytes()
                     {
-                        EncryptedDatabase.Exec(c, "PRAGMA temp_store=" + store + ";");
-                        var created = new List<string>();
-                        using (var w = new FileSystemWatcher(tmp, "etilqs_*") { IncludeSubdirectories = false, EnableRaisingEvents = true })
+                        Assert.Equal(raw.SQLITE_OK, raw.sqlite3_db_status(c.Handle, tempBufferSpill, out _, out _, 1));
+                        using (var cmd = c.CreateCommand())
                         {
-                            w.Created += (s, e) => { lock (created) created.Add(e.Name); };
-                            using (var cmd = c.CreateCommand())
+                            cmd.CommandText = "SELECT v, b FROM t ORDER BY b, v;";
+                            using (var reader = cmd.ExecuteReader())
                             {
-                                cmd.CommandText = "SELECT v, b FROM t ORDER BY b, v;";
-                                using (var r = cmd.ExecuteReader()) while (r.Read()) { }
+                                var count = 0;
+                                while (reader.Read()) count++;
+                                Assert.Equal(rows, count);
                             }
-                            Thread.Sleep(300);
                         }
-                        lock (created) return created.Count;
+                        Assert.Equal(raw.SQLITE_OK, raw.sqlite3_db_status(c.Handle, tempBufferSpill, out int bytes, out _, 0));
+                        return bytes;
                     }
 
-                    int fileMode = Created("FILE");
-                    int memoryMode = Created("MEMORY");
+                    Assert.Equal("2", EncryptedDatabase.Scalar(c, "PRAGMA temp_store;"));
+                    int memoryMode = SortSpillBytes();
+                    EncryptedDatabase.Exec(c, "PRAGMA temp_store=FILE;");
+                    Assert.Equal("1", EncryptedDatabase.Scalar(c, "PRAGMA temp_store;"));
+                    int fileMode = SortSpillBytes();
                     Assert.True(fileMode > 0, "control: with temp_store=FILE the sort must spill to a temp file, otherwise the test proves nothing");
                     Assert.Equal(0, memoryMode);
-                    Assert.Equal("2", EncryptedDatabase.Scalar(c, "PRAGMA temp_store;"));
                 }
             }
         }

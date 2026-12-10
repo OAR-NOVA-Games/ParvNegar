@@ -119,6 +119,8 @@ Without the witness, local evidence cannot tell "never committed" from "committe
 
 The other local gates passed, including compatibility kit and smoke, dependency audit, native imports, privacy and issuer isolation, CI self-tests, and the expected rejection of the development build by the production release-profile check. See BUILD-EVIDENCE §4 for terminal exit codes, hashes and log names.
 
+The first hosted run on the amendment hit a Modern x86 storage test failure. Its FILE-mode positive control depended on a temp-directory watcher. The revised test uses SQLite's own spill-byte counter for both modes and retains the positive control. See TEST-EVIDENCE §3.6.
+
 ## 9. CI and budget
 
 **CI-2 unchanged.** One ready-for-review full gate on the final head. Measured durations and the estimated private-repository cost are in the PR description (approximately $0.13–$0.19 per full run, as measured in Phase 2; one run planned for this phase).
