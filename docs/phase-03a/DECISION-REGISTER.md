@@ -32,4 +32,13 @@ All earlier decisions stay in force: `docs/phase-01/DECISION-REGISTER.md` and `d
 | ID | Approved policy | Status |
 |---|---|---|
 | D-3A-11 | Narrow amendment to D-3A-02 for the ambiguous S3′ state (marker selects G, a final-name target G′ exists, the witness is absent or unverifiable). **Explicit forward completion only**, never automatic and never backwards. The current format offers no independent lineage proof for RK′ alone, so the approved conservative fallback applies: RK_G (source provenance only) and RK′ (successor authority) are both authenticated, the authenticated source and target rows must agree, both generations are checked, and the successor confirms. The commit reuses P7/P7a, then standard recovery of the successor. A missing key, a contradiction or unprovable authority stays fail-closed. Ordinary rollback, roll-forward and recovery are unchanged. ADR-P3A-05 | **Approved 2026-12-10** (policy); mechanism selected per the prompt's §3 decision rule |
-| P3A-MERGE-HOLD | PR #4 is not authorized to merge on the earlier green CI; the old merge command for `687d7fa` is superseded | **Recorded 2026-12-10** |
+| P3A-MERGE-HOLD | PR #4 is not authorized to merge on the earlier green CI; the old merge command for `687d7fa` is superseded | **Recorded 2026-12-10**; **released 2026-12-10** for head `f35d7d7` only (P3A-MERGE) |
+
+## Merge and closure (2026-12-10)
+
+| ID | Decision | Status | Source |
+|---|---|---|---|
+| P3A-MERGE | One controlled normal merge commit of PR #4 at head `f35d7d7754de2384cb07e17e464d43462927a47a` onto `main` `9cc5a1ce10c21fbab876718ed4f49c9fb0f53330`, after an exact-state preflight. Result: `502586b29e5538c60dc6e4fd1513fda23d2fa1fa`, tree identical to the qualified merge ref; post-merge run 48563250649 passed by evidence reuse | **Approved and executed 2026-12-10** | Owner merge-approval prompt |
+| P3A-CLOSED | Phase 3A is accepted and closed **for continued development only**, not for commercial release. D-3A-11 stays in force: dual recovery keys, forward-only, never automatic. Loss of either key leaves the ambiguous installation closed; no support backdoor. The release gates in PHASE-03A-REPORT §10 stay open | **Recorded 2026-12-10** | Owner merge-approval prompt §5 |
+| P3A-DOCS | One documentation-only follow-up PR records the merge and the final evidence; it is not merged without owner review | **Approved 2026-12-10** | Owner documentation-closure prompt |
+| CI-TARGET | Unchanged: CI-2, all four build targets, target 200 and warning 300 Linux-minute equivalents per month. December 10 runs: 67 Windows and 14 Linux rounded minutes, 148 equivalents under the 2× planning convention (not verified billing) | **Reconfirmed 2026-12-10** | Owner merge-approval prompt §6 |

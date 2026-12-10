@@ -156,4 +156,30 @@ Each combination ran the eight-case interrupted-completion crash theory and the 
 
 The revised test measures bytes written by the sort through SQLite's per-connection `SQLITE_DBSTATUS_TEMPBUF_SPILL` counter. It runs the same query and checks the full row count with the production default `MEMORY` setting and with `FILE` as a positive control. It requires zero spill bytes in `MEMORY` mode and more than zero in `FILE` mode. The test no longer depends on filesystem notification timing or the runner's temp directory.
 
-The locked rebuild passed all four combinations. Locally, Windows signalled low memory during the subsequent full rerun, after both Modern storage suites had passed. The interrupted process was stopped, its original exit recorded separately, and the two unfiltered Legacy storage suites ran sequentially after Windows cleared the low-memory signal. All four revised storage suites passed 61/61 each (244 total), with their architecture assertions intact. The four-target inventory reconciles to 1,778 passed, zero failed, and zero skipped using the earlier results for the 20 unaffected project runs. The input manifest showed that the storage test file was the only non-documentation change. The local summary is `artifacts/logs/phase-03a-storage-spill-reconciled.txt`. The updated head requires a full unfiltered hosted run.
+The locked rebuild passed all four combinations. Locally, Windows signalled low memory during the subsequent full rerun, after both Modern storage suites had passed. The interrupted process was stopped, its original exit recorded separately, and the two unfiltered Legacy storage suites ran sequentially after Windows cleared the low-memory signal. All four revised storage suites passed 61/61 each (244 total), with their architecture assertions intact. The four-target inventory reconciles to 1,778 passed, zero failed, and zero skipped using the earlier results for the 20 unaffected project runs. The input manifest showed that the storage test file was the only non-documentation change. The local summary is `artifacts/logs/phase-03a-storage-spill-reconciled.txt`. This local figure is **reconciled evidence**, not a complete local run on the final head. The interrupted rerun is INCOMPLETE and is not counted as a pass. The full unfiltered hosted run in §3.7 is the decisive qualification of the final head.
+
+### 3.7 Decisive hosted qualification of the merged head
+
+[Run 48538275298](https://github.com/OAR-NOVA-Games/ParvNegar/actions/runs/48538275298) ran on PR head `f35d7d7754de2384cb07e17e464d43462927a47a`. It checked out the merge ref `a5485f2c4ef72ab052f24d10fd59b91cbd30e1d6` ("Merge f35d7d7 into 9cc5a1c"), whose tree `85cc3cb936a097f7b7b32ecc19783dbeab7d9442` is the tree of the merge commit `502586b`. `quick`, `full-gate` and `ci-result` passed. The full gate printed `BUILD_OK` for the locked four-target build and ran every test project unfiltered.
+
+| Target | Domain | Security | Storage | Licensing | Application | App | Total |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| net10.0-windows win-x64 | 27 | 78 | 61 | 51 | 203 | 26 | 446 |
+| net10.0-windows win-x86 | 27 | 78 | 61 | 51 | 203 | 26 | 446 |
+| net48 win-x64 | 27 | 78 | 61 | 48 | 203 | 26 | 443 |
+| net48 win-x86 | 27 | 78 | 61 | 48 | 203 | 26 | 443 |
+
+Total: **1,778 executions passed, zero failed, zero skipped**, in 24 project runs with exit 0. The suites assert the real process architecture.
+
+The post-merge push run [48563250649](https://github.com/OAR-NOVA-Games/ParvNegar/actions/runs/48563250649) on `502586b` reused this evidence (`mode=evidence`, `QUALIFICATION_STATE=FULL_VALIDATION_SATISFIED_BY_EVIDENCE`). Its full gate was skipped because the merged tree equals the qualified tree.
+
+### 3.8 Run history of the amendment (kept as recorded)
+
+| Run | Head | Outcome |
+|---|---|---|
+| 48527015666 | `edebe48` | Full gate failed: one Modern x86 storage control (§3.6) |
+| 48526988933, 48538261068 | `edebe48`, `f35d7d7` | Cancelled by a newer event on the same head; no result |
+| 48536392383 | `edebe48` | `ci-result` failed because the required full gate was skipped on that event; no test result |
+| 48538275298 | `f35d7d7` | **Passed**: decisive full qualification (§3.7) |
+| 48563250649 | `502586b` (push to `main`) | Passed by verified evidence reuse |
+| Local `test.ps1` attempts | working tree | Two runs stopped under memory pressure: INCOMPLETE, no result |

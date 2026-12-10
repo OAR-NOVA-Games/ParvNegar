@@ -4,14 +4,17 @@ The scope is unchanged from `docs/phase-02/PHASE-03-PLAN.md` §3: school, academ
 
 ## Entry gates
 
-1. Phase 3A merged after owner review (PR #4).
-2. Owner decisions O-07 and O-08 (required student fields, target-group options, values of «اولویت ایثارگری», subjects per grade, enforcement of the national-ID check digit, year closure, copy and purge rules).
-3. The open release gates stay open; real student data stays prohibited until they pass:
+1. ~~Phase 3A merged after owner review (PR #4).~~ **Met 2026-12-10:** merge commit `502586b` (PHASE-03A-REPORT §11).
+2. Owner decisions O-07 and O-08 (required student fields, target-group options, values of «اولویت ایثارگری», subjects per grade, enforcement of the national-ID check digit, year closure, copy and purge rules). **Open.** EDU-03 (assessment periods) is also still Open in the SRS.
+3. A separate owner-approved Phase 3B implementation prompt.
+4. The open release gates stay open; real student data stays prohibited until they pass:
    - Windows 7, 8.1 and 10 runtime evidence;
    - a genuine x86 OS;
-   - power-loss qualification of the rotation;
+   - power-loss qualification of the rotation (VM hard reset, directory-rename durability);
    - real OS lock and suspend events during a rotation;
-   - the 2 GB / dual-core measurement.
+   - the 2 GB / dual-core measurement;
+   - physical DPI, a screen reader and several real Windows accounts;
+   - long data paths (the first Legacy x86 UI smoke failed on a long synthetic path).
 
 ## Carried forward from Phase 3A
 
