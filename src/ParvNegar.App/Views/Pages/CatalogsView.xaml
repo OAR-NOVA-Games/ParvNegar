@@ -1,0 +1,90 @@
+<UserControl x:Class="ParvNegar.App.Views.Pages.CatalogsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:ParvNegar.App.ViewModels"
+             xmlns:p="clr-namespace:ParvNegar.App.Views.Pages">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel Margin="24" MaxWidth="1100">
+            <TextBlock Style="{StaticResource Text.PageTitle}" Text="{x:Static vm:Strings.CatalogsTitle}" />
+            <TextBlock Style="{StaticResource Text.Body}" Text="{x:Static vm:Strings.CatalogsIntro}" />
+            <p:MessageBanner />
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.Years}" Target="{Binding ElementName=YearBox}" VerticalAlignment="Center" />
+                <ComboBox x:Name="YearBox" Width="200" Margin="8,0" ItemsSource="{Binding Years}" SelectedItem="{Binding Year}" DisplayMemberPath="Label"
+                          AutomationProperties.Name="{x:Static vm:Strings.Years}" AutomationProperties.AutomationId="CatalogYear" />
+            </StackPanel>
+            <WrapPanel Margin="0,12,0,0">
+                <!-- Subjects -->
+                <Border Style="{StaticResource Card}" Width="360" Margin="0,0,16,16" VerticalAlignment="Top">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Text.Section}" Margin="0" Text="{x:Static vm:Strings.Subjects}" />
+                        <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.Grade}" Target="{Binding ElementName=SubjectGrade}" />
+                        <ComboBox x:Name="SubjectGrade" ItemsSource="{Binding Grades}" SelectedItem="{Binding Grade}" AutomationProperties.Name="{x:Static vm:Strings.Grade}" AutomationProperties.AutomationId="SubjectGrade" />
+                        <ListBox ItemsSource="{Binding Subjects}" SelectedItem="{Binding SelectedSubject}" DisplayMemberPath="Text" MinHeight="120" Margin="0,8,0,0"
+                                 AutomationProperties.Name="{x:Static vm:Strings.Subjects}" AutomationProperties.AutomationId="SubjectList" />
+                        <StackPanel Visibility="{Binding CanManage, Converter={StaticResource BoolToVisibility}}">
+                            <WrapPanel Margin="0,8,0,0">
+                                <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.MoveUp}" Command="{Binding SubjectUpCommand}" />
+                                <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.MoveDown}" Command="{Binding SubjectDownCommand}" />
+                                <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.Retire}" Command="{Binding RetireSubjectCommand}" />
+                            </WrapPanel>
+                            <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.SubjectName}" Target="{Binding ElementName=SubjectNameBox}" />
+                            <TextBox x:Name="SubjectNameBox" Text="{Binding SubjectName, UpdateSourceTrigger=PropertyChanged}" MaxLength="80" AutomationProperties.Name="{x:Static vm:Strings.SubjectName}" AutomationProperties.AutomationId="SubjectName" />
+                            <CheckBox Margin="0,6,0,0" Content="{x:Static vm:Strings.SubjectApplicable}" IsChecked="{Binding Applicable}" />
+                            <WrapPanel Margin="0,8,0,0">
+                                <Button Style="{StaticResource Button.Primary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.AddSubject}" Command="{Binding AddSubjectCommand}" AutomationProperties.AutomationId="AddSubject" />
+                                <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.CopySubjectsFromPrevious}" Command="{Binding CopySubjectsCommand}" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Assessment periods (EDU-03 / O-02) -->
+                <Border Style="{StaticResource Card}" Width="400" Margin="0,0,16,16" VerticalAlignment="Top">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Text.Section}" Margin="0" Text="{x:Static vm:Strings.Periods}" />
+                        <TextBlock Style="{StaticResource Text.Small}" Text="{x:Static vm:Strings.PeriodsIntro}" />
+                        <ListBox ItemsSource="{Binding PeriodList}" SelectedItem="{Binding SelectedPeriod}" DisplayMemberPath="Text" MinHeight="100" Margin="0,8,0,0"
+                                 AutomationProperties.Name="{x:Static vm:Strings.Periods}" AutomationProperties.AutomationId="PeriodList" />
+                        <StackPanel Visibility="{Binding CanPeriods, Converter={StaticResource BoolToVisibility}}">
+                            <WrapPanel Margin="0,8,0,0">
+                                <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.MoveUp}" Command="{Binding PeriodUpCommand}" />
+                                <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.MoveDown}" Command="{Binding PeriodDownCommand}" />
+                                <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.Retire}" Command="{Binding RetirePeriodCommand}" />
+                            </WrapPanel>
+                            <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.PeriodName}" Target="{Binding ElementName=PeriodNameBox}" />
+                            <TextBox x:Name="PeriodNameBox" Text="{Binding PeriodName, UpdateSourceTrigger=PropertyChanged}" MaxLength="60" AutomationProperties.Name="{x:Static vm:Strings.PeriodName}" AutomationProperties.AutomationId="PeriodName" />
+                            <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.PeriodStart}" Target="{Binding ElementName=PeriodStartBox}" />
+                            <TextBox x:Name="PeriodStartBox" Text="{Binding PeriodStart, UpdateSourceTrigger=PropertyChanged}" MaxLength="10" FlowDirection="LeftToRight" AutomationProperties.Name="{x:Static vm:Strings.PeriodStart}" AutomationProperties.AutomationId="PeriodStart" />
+                            <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.PeriodEnd}" Target="{Binding ElementName=PeriodEndBox}" />
+                            <TextBox x:Name="PeriodEndBox" Text="{Binding PeriodEnd, UpdateSourceTrigger=PropertyChanged}" MaxLength="10" FlowDirection="LeftToRight" AutomationProperties.Name="{x:Static vm:Strings.PeriodEnd}" AutomationProperties.AutomationId="PeriodEnd" />
+                            <WrapPanel Margin="0,8,0,0">
+                                <Button Style="{StaticResource Button.Primary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.AddPeriod}" Command="{Binding AddPeriodCommand}" AutomationProperties.AutomationId="AddPeriod" />
+                                <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.PresetTwo}" Command="{Binding PresetTwoCommand}" AutomationProperties.AutomationId="PresetTwo" />
+                                <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.PresetThree}" Command="{Binding PresetThreeCommand}" AutomationProperties.AutomationId="PresetThree" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Priority catalog (Owner) -->
+                <Border Style="{StaticResource Card}" Width="320" Margin="0,0,16,16" VerticalAlignment="Top" Visibility="{Binding CanPriorities, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Text.Section}" Margin="0" Text="{x:Static vm:Strings.Priorities}" />
+                        <TextBlock Style="{StaticResource Text.Small}" Text="{x:Static vm:Strings.PrioritiesIntro}" />
+                        <ListBox ItemsSource="{Binding PriorityList}" SelectedItem="{Binding SelectedPriority}" DisplayMemberPath="Text" MinHeight="100" Margin="0,8,0,0"
+                                 AutomationProperties.Name="{x:Static vm:Strings.Priorities}" AutomationProperties.AutomationId="PriorityList" />
+                        <WrapPanel Margin="0,8,0,0">
+                            <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.MoveUp}" Command="{Binding PriorityUpCommand}" />
+                            <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.MoveDown}" Command="{Binding PriorityDownCommand}" />
+                            <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.Retire}" Command="{Binding RetirePriorityCommand}" />
+                        </WrapPanel>
+                        <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.PriorityLabel}" Target="{Binding ElementName=PriorityBox}" />
+                        <TextBox x:Name="PriorityBox" Text="{Binding PriorityLabel, UpdateSourceTrigger=PropertyChanged}" MaxLength="80" AutomationProperties.Name="{x:Static vm:Strings.PriorityLabel}" AutomationProperties.AutomationId="PriorityLabel" />
+                        <Button Style="{StaticResource Button.Primary}" HorizontalAlignment="Left" Margin="0,8,0,0" Content="{x:Static vm:Strings.AddPriority}" Command="{Binding AddPriorityCommand}" AutomationProperties.AutomationId="AddPriority" />
+                    </StackPanel>
+                </Border>
+            </WrapPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

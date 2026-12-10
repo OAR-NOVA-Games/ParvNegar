@@ -77,6 +77,7 @@ namespace ParvNegar.App
             catch (DataRootUnavailableException) { FailStart(splash, Strings.DataFolderUnavailable); return; }
             MainWindow main = null;
             var shell = new Shell(_security, settings, new WpfFileDialogs(), Dispatcher);
+            shell.School = new ParvNegar.Application.School.SchoolService(_security, XmlSchoolProfileSource.Default(), new SystemClock());
             var vm = new MainViewModel(XmlSchoolProfileSource.Default(),
                 showAbout: () => new AboutWindow((MainViewModel)main.DataContext) { Owner = main }.ShowDialog(),
                 exit: () => main.Close(), shell: shell);

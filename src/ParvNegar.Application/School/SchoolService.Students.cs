@@ -426,6 +426,11 @@ namespace ParvNegar.Application.School
                 Father = OptionalText(s.FatherName, 150, SchoolErrors.FatherName),
             };
             v.Full = v.First + " " + v.Family;
+            if (s.KeepNationalId && self.HasValue)
+            {
+                v.Nid = One(c, tx, "SELECT national_id FROM student WHERE id=$i;", ("$i", S(self.Value)));
+                return v;
+            }
             var raw = s.NationalId?.Trim();
             if (s.NationalIdUnknown || string.IsNullOrEmpty(raw)) { if (!s.NationalIdUnknown) throw new SchoolException(SchoolErrors.NationalIdFormat); return v; }
             if (!NationalId.TryParse(raw, out var nid)) throw new SchoolException(SchoolErrors.NationalIdFormat);

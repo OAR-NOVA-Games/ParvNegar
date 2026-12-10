@@ -139,6 +139,11 @@ namespace ParvNegar.Application.School
         public bool NationalIdUnknown { get; set; }
         /// <summary>The authorized user explicitly accepts an ID whose check digit is invalid (never automatic).</summary>
         public bool AcknowledgeInvalidCheckDigit { get; set; }
+        /// <summary>
+        /// Update only: keep the stored national ID (or unknown state) unchanged. Lets an editor without
+        /// student.identifier.view change names without seeing or resending the full ID.
+        /// </summary>
+        public bool KeepNationalId { get; set; }
     }
 
     public sealed class GuardianInput

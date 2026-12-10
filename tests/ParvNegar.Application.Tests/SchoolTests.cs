@@ -211,6 +211,9 @@ namespace ParvNegar.Application.Tests
                 Assert.Throws<UnauthorizedOperationException>(() => s.Svc.DeleteStudent(s.T, id));
                 Assert.Throws<UnauthorizedOperationException>(() => s.Svc.CreateYear(s.T, 1407));
                 Assert.Throws<UnauthorizedOperationException>(() => s.Svc.CommitPromotion(s.T, Guid.NewGuid(), s.Year, s.Year, new List<PromotionRequestInput>()));
+                // A masked ID can be kept while names change; it is never resent or revealed.
+                Assert.True(s.Svc.UpdateStudent(s.T, id, new StudentInput { FirstName = "دانا", FamilyName = "تازه", KeepNationalId = true }).Ok);
+                Assert.Equal("1", s.Sql1("SELECT count(*) FROM student WHERE national_id='" + nid + "' AND family_name='تازه';"));
                 // Editing non-sensitive facts keeps the sensitive values.
                 Assert.True(s.Svc.UpdateEnrollment(s.T, s.EnrollmentOf(id, s.Year), new EnrollmentInput { YearId = s.Year, ClassId = s.Class1b, Notes = "یادداشت" }).Ok);
                 Assert.Equal("1", s.Sql1("SELECT target_group FROM enrollment;"));

@@ -28,6 +28,9 @@ namespace ParvNegar.App.ViewModels
         public UserSettings Settings { get; }
         public IFileDialogs Dialogs { get; }
 
+        /// <summary>School and student services (Phase 3B). Authorization happens inside the service.</summary>
+        public ParvNegar.Application.School.SchoolService School { get; set; }
+
         /// <summary>Null while the home screen is shown.</summary>
         public PageViewModel Page
         {

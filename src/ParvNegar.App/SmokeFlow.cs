@@ -117,6 +117,75 @@ namespace ParvNegar.App
                 Step("11-security-audit", () => ((WorkspacePageViewModel)shell.Page).SecurityCommand.Execute(null));
                 Step("12-settings", () => ((WorkspacePageViewModel)shell.Page).SettingsCommand.Execute(null));
                 Step("13-license-info", () => ((WorkspacePageViewModel)shell.Page).LicenseCommand.Execute(null));
+                // Phase 3B: school structure, catalogs, students and promotion with invented names only.
+                WorkspacePageViewModel Ws() => (WorkspacePageViewModel)shell.Page;
+                Step("13a-school-years", () =>
+                {
+                    Ws().SchoolCommand.Execute(null);
+                    var y = (SchoolYearsViewModel)Ws().Section;
+                    y.NewYear = "۱۴۰۵"; y.CreateYearCommand.Execute(null);
+                    y.ActivateCommand.Execute(null);
+                    y.NewTeacher = "آموزگار نمونه"; y.AddTeacherCommand.Execute(null);
+                    y.NewClassGrade = 1; y.NewClassCode = "101"; y.NewClassName = "اول الف"; y.NewClassTeacher = y.TeacherChoices.Last(); y.CreateClassCommand.Execute(null);
+                    y.NewClassGrade = 2; y.NewClassCode = "201"; y.NewClassName = "دوم الف"; y.CreateClassCommand.Execute(null);
+                    y.NewYear = "1406"; y.CreateYearCommand.Execute(null);
+                    y.SelectedYear = y.Years.First(x => x.Info.StartSolarYear == 1406);
+                    y.NewClassGrade = 2; y.NewClassCode = "201"; y.NewClassName = "دوم الف"; y.CreateClassCommand.Execute(null);
+                    y.SelectedYear = y.Years.First(x => x.Info.StartSolarYear == 1405);
+                    if (y.Classes.Count != 2) throw new InvalidOperationException("classes not created");
+                });
+                Step("13b-catalogs-periods", () =>
+                {
+                    Ws().CatalogsCommand.Execute(null);
+                    var k = (CatalogsViewModel)Ws().Section;
+                    k.PresetTwoCommand.Execute(null);
+                    k.PeriodName = "دوره نمونه سوم"; k.PeriodStart = "۱۴۰۶/۰۱/۰۱"; k.PeriodEnd = "1406/03/31"; k.AddPeriodCommand.Execute(null);
+                    k.SubjectName = "درس نمونه"; k.AddSubjectCommand.Execute(null);
+                    k.SubjectName = "درس بدون کاربرد"; k.Applicable = false; k.AddSubjectCommand.Execute(null);
+                    k.PriorityLabel = "گزینه نمونه"; k.AddPriorityCommand.Execute(null);
+                    if (k.PeriodList.Count != 3) throw new InvalidOperationException("periods: " + k.PeriodList.Count);
+                });
+                Step("13c-student-checksum-required", () =>
+                {
+                    Ws().StudentsCommand.Execute(null);
+                    var st = (StudentsViewModel)Ws().Section;
+                    st.FirstName = "دانش‌آموز"; st.FamilyName = "نمونه یک"; st.FatherName = "پدر نمونه";
+                    st.NationalIdText = "1234567890"; st.AcknowledgeCheckDigit = false; // not a valid check digit: refused without acknowledgement
+                    st.SaveCommand.Execute(null);
+                    if (!st.HasError) throw new InvalidOperationException("expected the check-digit warning");
+                });
+                Step("13d-student-saved", () =>
+                {
+                    var st = (StudentsViewModel)Ws().Section;
+                    st.NationalIdText = ""; st.NationalIdUnknown = true;
+                    st.MotherName = "مادر نمونه"; st.MotherMobile = "۰۹۰۰۰۰۰۰۰۰۰"; st.FollowUp = st.FollowUps[2];
+                    st.TargetGroup = st.TargetGroups[1]; st.Priority = st.PriorityChoices.Last();
+                    st.SaveCommand.Execute(null);
+                    st.NewCommand.Execute(null);
+                    st.FirstName = "دانش‌آموز"; st.FamilyName = "نمونه دو"; st.EnrollClass = st.ClassChoices.First(c => c.Info.Grade == 2);
+                    st.SaveCommand.Execute(null);
+                    st.SearchCommand.Execute(null);
+                    if (st.Rows.Count != 2) throw new InvalidOperationException("students: " + st.Rows.Count);
+                    st.Selected = st.Rows.First();
+                });
+                Step("13e-promotion-preview", () =>
+                {
+                    Ws().PromotionCommand.Execute(null);
+                    var pr = (PromotionViewModel)Ws().Section;
+                    pr.LoadCommand.Execute(null);
+                    var second = pr.Rows.First(r => r.Item.Grade == 2);
+                    second.Decision = second.Decisions.First(d => d.Value == ParvNegar.Domain.PromotionDecision.Repeat);
+                    second.TargetClass = second.Targets.First(c => c.Info.Grade == 2);
+                    pr.PreviewCommand.Execute(null);
+                    if (pr.HasError) throw new InvalidOperationException("preview conflicts");
+                });
+                Step("13f-promotion-committed", () =>
+                {
+                    var pr = (PromotionViewModel)Ws().Section;
+                    pr.CommitCommand.Execute(null); // arms the confirmation
+                    pr.CommitCommand.Execute(null);
+                    if (pr.HasError) throw new InvalidOperationException("commit failed");
+                });
                 AboutWindow about = null;
                 try { about = new AboutWindow(vm) { Owner = main }; about.Show(); Pump(); if (about != null) { SmokeRunner.CaptureWindow(about, Path.Combine(dir, "flow", "14-about-window-light.png")); ThemeManager.Apply("dark"); Pump(); SmokeRunner.CaptureWindow(about, Path.Combine(dir, "flow", "14-about-window-dark.png")); ThemeManager.Apply("light"); about.Close(); } }
                 catch (Exception ex) { failures++; report.AppendLine("step\t14-about-window\tFAIL\t" + ex.Message); }

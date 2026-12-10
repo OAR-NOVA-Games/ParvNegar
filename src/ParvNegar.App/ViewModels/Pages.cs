@@ -326,6 +326,14 @@ namespace ParvNegar.App.ViewModels
             SecurityCommand = new RelayCommand(() => Section = new SecurityViewModel(Shell));
             SettingsCommand = new RelayCommand(() => Section = new SettingsViewModel(Shell));
             LicenseCommand = new RelayCommand(() => Section = new LicensePageViewModel(Shell));
+            bool Has(string p) => Sm.IsAuthorized(Sm.Token, p);
+            ShowSchool = Shell.School != null && (Has(ParvNegar.Application.Security.Permissions.YearManage) || Has(ParvNegar.Application.Security.Permissions.StudentView));
+            ShowStudents = Shell.School != null && Has(ParvNegar.Application.Security.Permissions.StudentView);
+            ShowPromotion = Shell.School != null && Has(ParvNegar.Application.Security.Permissions.YearPromote);
+            SchoolCommand = new RelayCommand(() => Section = new SchoolYearsViewModel(Shell), () => ShowSchool);
+            CatalogsCommand = new RelayCommand(() => Section = new CatalogsViewModel(Shell), () => ShowSchool);
+            StudentsCommand = new RelayCommand(() => Section = new StudentsViewModel(Shell), () => ShowStudents);
+            PromotionCommand = new RelayCommand(() => Section = new PromotionViewModel(Shell), () => ShowPromotion);
             LockCommand = new RelayCommand(() => Sm.Lock(LockReason.Explicit));
             LogoutCommand = new RelayCommand(() => Sm.Lock(LockReason.Logout));
             _section = new DashboardViewModel(Shell, this);
@@ -342,6 +350,13 @@ namespace ParvNegar.App.ViewModels
         public ICommand SecurityCommand { get; }
         public ICommand SettingsCommand { get; }
         public ICommand LicenseCommand { get; }
+        public bool ShowSchool { get; }
+        public bool ShowStudents { get; }
+        public bool ShowPromotion { get; }
+        public ICommand SchoolCommand { get; }
+        public ICommand CatalogsCommand { get; }
+        public ICommand StudentsCommand { get; }
+        public ICommand PromotionCommand { get; }
         public ICommand LockCommand { get; }
         public ICommand LogoutCommand { get; }
 

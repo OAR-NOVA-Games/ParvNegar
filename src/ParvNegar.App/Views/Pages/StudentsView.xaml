@@ -1,0 +1,147 @@
+<UserControl x:Class="ParvNegar.App.Views.Pages.StudentsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:ParvNegar.App.ViewModels"
+             xmlns:p="clr-namespace:ParvNegar.App.Views.Pages">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel Margin="24" MaxWidth="1180">
+            <TextBlock Style="{StaticResource Text.PageTitle}" Text="{x:Static vm:Strings.StudentsTitle}" />
+            <TextBlock Style="{StaticResource Text.Body}" Text="{x:Static vm:Strings.StudentsIntro}" />
+            <p:MessageBanner />
+            <!-- Search and filters -->
+            <WrapPanel Margin="0,8,0,0">
+                <StackPanel Margin="0,0,12,8">
+                    <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.SearchText}" Target="{Binding ElementName=SearchBox}" />
+                    <TextBox x:Name="SearchBox" Width="240" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" MaxLength="80"
+                             AutomationProperties.Name="{x:Static vm:Strings.SearchText}" AutomationProperties.AutomationId="StudentSearch">
+                        <TextBox.InputBindings><KeyBinding Key="Enter" Command="{Binding SearchCommand}" /></TextBox.InputBindings>
+                    </TextBox>
+                </StackPanel>
+                <StackPanel Margin="0,0,12,8">
+                    <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.Years}" Target="{Binding ElementName=FilterYearBox}" />
+                    <ComboBox x:Name="FilterYearBox" Width="160" ItemsSource="{Binding Years}" SelectedItem="{Binding FilterYear}" DisplayMemberPath="Label" AutomationProperties.Name="{x:Static vm:Strings.Years}" AutomationProperties.AutomationId="StudentYear" />
+                </StackPanel>
+                <StackPanel Margin="0,0,12,8">
+                    <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.Grade}" Target="{Binding ElementName=FilterGradeBox}" />
+                    <ComboBox x:Name="FilterGradeBox" Width="130" ItemsSource="{Binding GradeFilters}" SelectedItem="{Binding FilterGrade}" DisplayMemberPath="Name" AutomationProperties.Name="{x:Static vm:Strings.Grade}" />
+                </StackPanel>
+                <Button Style="{StaticResource Button.Primary}" VerticalAlignment="Bottom" Margin="0,0,8,8" Content="{x:Static vm:Strings.Search}" Command="{Binding SearchCommand}" AutomationProperties.AutomationId="SearchStudents" />
+                <CheckBox VerticalAlignment="Bottom" Margin="8,0,8,14" Content="{x:Static vm:Strings.ShowRecycleBin}" IsChecked="{Binding RecycleBin}"
+                          Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibility}}" AutomationProperties.AutomationId="RecycleBin" />
+            </WrapPanel>
+            <WrapPanel Margin="0,8,0,0">
+                <!-- Results -->
+                <Border Style="{StaticResource Card}" Width="420" Margin="0,0,16,16" Padding="12" VerticalAlignment="Top">
+                    <StackPanel>
+                        <ListBox ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" MinHeight="260" MaxHeight="560" BorderThickness="0"
+                                 AutomationProperties.Name="{x:Static vm:Strings.StudentsTitle}" AutomationProperties.AutomationId="StudentList">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="4,4">
+                                        <TextBlock Style="{StaticResource Text.Base}" FontWeight="Medium" Text="{Binding Name}" />
+                                        <TextBlock Style="{StaticResource Text.Small}"><Run Text="{Binding Placement, Mode=OneWay}" /> <Run Text=" · " /> <Run Text="{Binding NationalId, Mode=OneWay}" FlowDirection="LeftToRight" /></TextBlock>
+                                        <TextBlock Style="{StaticResource Text.Small}" Text="{Binding Sensitive}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <DockPanel Margin="0,8,0,0">
+                            <Button Style="{StaticResource Button.Secondary}" DockPanel.Dock="Left" Content="{x:Static vm:Strings.PreviousPage}" Command="{Binding PreviousCommand}" />
+                            <Button Style="{StaticResource Button.Secondary}" DockPanel.Dock="Right" Content="{x:Static vm:Strings.NextPage}" Command="{Binding NextCommand}" />
+                            <TextBlock Style="{StaticResource Text.Small}" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{Binding PageText}" AutomationProperties.AutomationId="StudentTotal" />
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Editor -->
+                <Border Style="{StaticResource Card}" Width="560" Margin="0,0,16,16" VerticalAlignment="Top">
+                    <StackPanel>
+                        <WrapPanel>
+                            <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.NewStudent}" Command="{Binding NewCommand}" AutomationProperties.AutomationId="NewStudent" />
+                        </WrapPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="12" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.FirstName}" Target="{Binding ElementName=FirstBox}" />
+                                <TextBox x:Name="FirstBox" Text="{Binding FirstName, UpdateSourceTrigger=PropertyChanged}" MaxLength="75" AutomationProperties.Name="{x:Static vm:Strings.FirstName}" AutomationProperties.AutomationId="FirstName" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.FamilyName}" Target="{Binding ElementName=FamilyBox}" />
+                                <TextBox x:Name="FamilyBox" Text="{Binding FamilyName, UpdateSourceTrigger=PropertyChanged}" MaxLength="75" AutomationProperties.Name="{x:Static vm:Strings.FamilyName}" AutomationProperties.AutomationId="FamilyName" />
+                            </StackPanel>
+                        </Grid>
+                        <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.FatherName}" Target="{Binding ElementName=FatherBox}" />
+                        <TextBox x:Name="FatherBox" Text="{Binding FatherName, UpdateSourceTrigger=PropertyChanged}" MaxLength="150" AutomationProperties.Name="{x:Static vm:Strings.FatherName}" AutomationProperties.AutomationId="FatherName" />
+                        <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.NationalIdLabel}" Target="{Binding ElementName=NidBox}" />
+                        <TextBox x:Name="NidBox" Text="{Binding NationalIdText, UpdateSourceTrigger=PropertyChanged}" MaxLength="10" FlowDirection="LeftToRight" IsEnabled="{Binding NationalIdEditable}"
+                                 AutomationProperties.Name="{x:Static vm:Strings.NationalIdLabel}" AutomationProperties.AutomationId="NationalId" />
+                        <TextBlock Style="{StaticResource Text.Small}" Text="{x:Static vm:Strings.NationalIdHidden}" Visibility="{Binding NationalIdHidden, Converter={StaticResource BoolToVisibility}}" />
+                        <StackPanel IsEnabled="{Binding NationalIdEditable}">
+                            <CheckBox Margin="0,6,0,0" Content="{x:Static vm:Strings.NationalIdUnknown}" IsChecked="{Binding NationalIdUnknown}" AutomationProperties.AutomationId="NationalIdUnknown" />
+                            <CheckBox Margin="0,6,0,0" Content="{x:Static vm:Strings.AcknowledgeCheckDigit}" IsChecked="{Binding AcknowledgeCheckDigit}" AutomationProperties.AutomationId="AcknowledgeCheckDigit" />
+                        </StackPanel>
+
+                        <TextBlock Style="{StaticResource Text.Section}" Text="{x:Static vm:Strings.Enrollment}" />
+                        <Border Style="{StaticResource Message.Warning}" Visibility="{Binding DefaultsPending, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Style="{StaticResource Text.Base}" TextWrapping="Wrap" Text="{x:Static vm:Strings.DefaultsPending}" />
+                        </Border>
+                        <CheckBox Margin="0,4,0,0" Content="{x:Static vm:Strings.ConfirmDefaults}" IsChecked="{Binding ConfirmDefaultsChecked}" Visibility="{Binding DefaultsPending, Converter={StaticResource BoolToVisibility}}" />
+                        <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.Class}" Target="{Binding ElementName=ClassBox}" />
+                        <ComboBox x:Name="ClassBox" ItemsSource="{Binding ClassChoices}" SelectedItem="{Binding EnrollClass}" DisplayMemberPath="Text" AutomationProperties.Name="{x:Static vm:Strings.Class}" AutomationProperties.AutomationId="EnrollClass" />
+                        <Grid Margin="0,6,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="12" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.Base}" Margin="0,6,0,0" Text="{x:Static vm:Strings.Mother}" FontWeight="Medium" />
+                                <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.GuardianName}" Target="{Binding ElementName=MotherNameBox}" />
+                                <TextBox x:Name="MotherNameBox" Text="{Binding MotherName, UpdateSourceTrigger=PropertyChanged}" MaxLength="150" AutomationProperties.Name="{x:Static vm:Strings.Mother}" />
+                                <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.Education}" Target="{Binding ElementName=MotherEduBox}" />
+                                <TextBox x:Name="MotherEduBox" Text="{Binding MotherEducation, UpdateSourceTrigger=PropertyChanged}" MaxLength="100" />
+                                <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.Occupation}" Target="{Binding ElementName=MotherJobBox}" />
+                                <TextBox x:Name="MotherJobBox" Text="{Binding MotherOccupation, UpdateSourceTrigger=PropertyChanged}" MaxLength="100" />
+                                <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.Mobile}" Target="{Binding ElementName=MotherMobileBox}" />
+                                <TextBox x:Name="MotherMobileBox" Text="{Binding MotherMobile, UpdateSourceTrigger=PropertyChanged}" MaxLength="20" FlowDirection="LeftToRight" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Style="{StaticResource Text.Base}" Margin="0,6,0,0" Text="{x:Static vm:Strings.Father}" FontWeight="Medium" />
+                                <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.Education}" Target="{Binding ElementName=FatherEduBox}" />
+                                <TextBox x:Name="FatherEduBox" Text="{Binding FatherEducation, UpdateSourceTrigger=PropertyChanged}" MaxLength="100" />
+                                <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.Occupation}" Target="{Binding ElementName=FatherJobBox}" />
+                                <TextBox x:Name="FatherJobBox" Text="{Binding FatherOccupation, UpdateSourceTrigger=PropertyChanged}" MaxLength="100" />
+                                <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.Mobile}" Target="{Binding ElementName=FatherMobileBox}" />
+                                <TextBox x:Name="FatherMobileBox" Text="{Binding FatherMobile, UpdateSourceTrigger=PropertyChanged}" MaxLength="20" FlowDirection="LeftToRight" />
+                                <TextBlock Style="{StaticResource Text.Base}" Margin="0,8,0,0" Text="{x:Static vm:Strings.OtherGuardian}" FontWeight="Medium" />
+                                <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.GuardianName}" Target="{Binding ElementName=OtherNameBox}" />
+                                <TextBox x:Name="OtherNameBox" Text="{Binding OtherName, UpdateSourceTrigger=PropertyChanged}" MaxLength="150" AutomationProperties.Name="{x:Static vm:Strings.OtherGuardian}" />
+                                <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.Mobile}" Target="{Binding ElementName=OtherMobileBox}" />
+                                <TextBox x:Name="OtherMobileBox" Text="{Binding OtherMobile, UpdateSourceTrigger=PropertyChanged}" MaxLength="20" FlowDirection="LeftToRight" />
+                            </StackPanel>
+                        </Grid>
+                        <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.FollowUpGuardian}" Target="{Binding ElementName=FollowBox}" />
+                        <ComboBox x:Name="FollowBox" ItemsSource="{Binding FollowUps}" SelectedItem="{Binding FollowUp}" DisplayMemberPath="Name" AutomationProperties.Name="{x:Static vm:Strings.FollowUpGuardian}" />
+                        <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.Notes}" Target="{Binding ElementName=NotesBox}" />
+                        <TextBox x:Name="NotesBox" Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}" MaxLength="2000" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" AutomationProperties.Name="{x:Static vm:Strings.Notes}" />
+
+                        <!-- Sensitive values: separate permissions, never in default lists or exports -->
+                        <StackPanel Visibility="{Binding ShowSensitive, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding CanEditSensitive}">
+                            <TextBlock Style="{StaticResource Text.Section}" Text="{x:Static vm:Strings.SensitiveSection}" />
+                            <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.TargetGroup}" Target="{Binding ElementName=TargetBox}" />
+                            <ComboBox x:Name="TargetBox" ItemsSource="{Binding TargetGroups}" SelectedItem="{Binding TargetGroup}" DisplayMemberPath="Name" AutomationProperties.Name="{x:Static vm:Strings.TargetGroup}" AutomationProperties.AutomationId="TargetGroup" />
+                            <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.Priority}" Target="{Binding ElementName=PriorityBox}" />
+                            <ComboBox x:Name="PriorityBox" ItemsSource="{Binding PriorityChoices}" SelectedItem="{Binding Priority}" DisplayMemberPath="Text" AutomationProperties.Name="{x:Static vm:Strings.Priority}" AutomationProperties.AutomationId="Priority" />
+                        </StackPanel>
+
+                        <WrapPanel Margin="0,16,0,0">
+                            <Button Style="{StaticResource Button.Primary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.SaveStudent}" Command="{Binding SaveCommand}" AutomationProperties.AutomationId="SaveStudent" />
+                            <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.RemoveEnrollment}" Command="{Binding RemoveEnrollmentCommand}" AutomationProperties.AutomationId="RemoveEnrollment"
+                                    Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibility}}" />
+                            <Button Style="{StaticResource Button.Danger}" Margin="0,0,8,8" Content="{x:Static vm:Strings.DeleteStudent}" Command="{Binding DeleteCommand}" AutomationProperties.AutomationId="DeleteStudent"
+                                    Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibility}}" />
+                            <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.RestoreStudent}" Command="{Binding RestoreCommand}" AutomationProperties.AutomationId="RestoreStudent"
+                                    Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibility}}" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+            </WrapPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

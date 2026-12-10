@@ -1,0 +1,45 @@
+<UserControl x:Class="ParvNegar.App.Views.Pages.PromotionView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:ParvNegar.App.ViewModels"
+             xmlns:p="clr-namespace:ParvNegar.App.Views.Pages">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel Margin="24" MaxWidth="1180">
+            <TextBlock Style="{StaticResource Text.PageTitle}" Text="{x:Static vm:Strings.PromotionTitle}" />
+            <TextBlock Style="{StaticResource Text.Body}" Text="{x:Static vm:Strings.PromotionIntro}" />
+            <p:MessageBanner />
+            <WrapPanel Margin="0,8,0,0">
+                <StackPanel Margin="0,0,12,8">
+                    <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.SourceYear}" Target="{Binding ElementName=SourceBox}" />
+                    <ComboBox x:Name="SourceBox" Width="180" ItemsSource="{Binding Years}" SelectedItem="{Binding SourceYear}" DisplayMemberPath="Label" AutomationProperties.Name="{x:Static vm:Strings.SourceYear}" AutomationProperties.AutomationId="SourceYear" />
+                </StackPanel>
+                <StackPanel Margin="0,0,12,8">
+                    <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.TargetYear}" Target="{Binding ElementName=TargetBox}" />
+                    <ComboBox x:Name="TargetBox" Width="180" ItemsSource="{Binding Years}" SelectedItem="{Binding TargetYear}" DisplayMemberPath="Label" AutomationProperties.Name="{x:Static vm:Strings.TargetYear}" AutomationProperties.AutomationId="TargetYear" />
+                </StackPanel>
+                <Button Style="{StaticResource Button.Secondary}" VerticalAlignment="Bottom" Margin="0,0,8,8" Content="{x:Static vm:Strings.LoadStudents}" Command="{Binding LoadCommand}" AutomationProperties.AutomationId="LoadPromotion" />
+                <Button Style="{StaticResource Button.Secondary}" VerticalAlignment="Bottom" Margin="0,0,8,8" Content="{x:Static vm:Strings.Preview}" Command="{Binding PreviewCommand}" AutomationProperties.AutomationId="PreviewPromotion" />
+                <Button Style="{StaticResource Button.Primary}" VerticalAlignment="Bottom" Margin="0,0,8,8" Content="{x:Static vm:Strings.Commit}" Command="{Binding CommitCommand}" AutomationProperties.AutomationId="CommitPromotion" />
+            </WrapPanel>
+            <Border Style="{StaticResource Card}" Margin="0,8,0,0" Padding="12">
+                <ItemsControl ItemsSource="{Binding Rows}" Focusable="False" AutomationProperties.AutomationId="PromotionRows">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="40" /><ColumnDefinition Width="220" /><ColumnDefinition Width="170" /><ColumnDefinition Width="220" /><ColumnDefinition Width="220" /><ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <CheckBox IsChecked="{Binding Include}" VerticalAlignment="Center" AutomationProperties.Name="{x:Static vm:Strings.Include}" />
+                                <TextBlock Grid.Column="1" Style="{StaticResource Text.Base}" VerticalAlignment="Center" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="2" Style="{StaticResource Text.Small}" VerticalAlignment="Center" Text="{Binding From}" />
+                                <ComboBox Grid.Column="3" Margin="4,0" ItemsSource="{Binding Decisions}" SelectedItem="{Binding Decision}" DisplayMemberPath="Name" AutomationProperties.Name="{x:Static vm:Strings.Decision}" />
+                                <ComboBox Grid.Column="4" Margin="4,0" ItemsSource="{Binding Targets}" SelectedItem="{Binding TargetClass}" DisplayMemberPath="Text" AutomationProperties.Name="{x:Static vm:Strings.TargetClass}" />
+                                <TextBlock Grid.Column="5" Style="{StaticResource Text.Small}" VerticalAlignment="Center" Margin="8,0,0,0" Text="{Binding Outcome}" TextWrapping="Wrap" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
