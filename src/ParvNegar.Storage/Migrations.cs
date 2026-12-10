@@ -75,25 +75,26 @@ namespace ParvNegar.Storage
             return int.Parse(v, CultureInfo.InvariantCulture);
         }
 
+        /// <summary>
+        /// Verifies the applied migrations without writing: no version newer than <paramref name="migrations"/>, every applied
+        /// checksum matches, and the applied versions are 1..N without gaps. Returns the applied version (0 for an empty database).
+        /// Used before a generation is settled, so a pending upgrade never writes into a database whose selection is undecided.
+        /// </summary>
+        public static int VerifyApplied(SqliteConnection c, IReadOnlyList<Migration> migrations)
+        {
+            migrations = Validate(migrations);
+            var applied = ReadApplied(c, migrations);
+            for (int v = 1; v <= applied.Count; v++)
+                if (!applied.ContainsKey(v)) throw new MigrationException("Applied migrations are not contiguous at version " + v + ".");
+            return applied.Count;
+        }
+
         /// <summary>Applies pending migrations. Returns the number applied.</summary>
         public static int Migrate(SqliteConnection c, IReadOnlyList<Migration> migrations)
         {
             migrations = Validate(migrations);
             EnsureTable(c);
-            var applied = new Dictionary<int, string>();
-            using (var cmd = c.CreateCommand())
-            {
-                cmd.CommandText = "SELECT version, sha256 FROM schema_migrations ORDER BY version;";
-                using (var r = cmd.ExecuteReader()) while (r.Read()) applied[r.GetInt32(0)] = r.GetString(1);
-            }
-
-            int known = migrations.Count;
-            foreach (var kv in applied)
-            {
-                if (kv.Key > known) throw new MigrationException("Database schema version " + kv.Key + " is newer than this application supports (" + known + ").");
-                if (!string.Equals(migrations[kv.Key - 1].Sha256, kv.Value, StringComparison.Ordinal))
-                    throw new MigrationException("Checksum mismatch for applied migration " + kv.Key + ".");
-            }
+            var applied = ReadApplied(c, migrations);
 
             int count = 0;
             foreach (var m in migrations.Where(x => !applied.ContainsKey(x.Version)))
@@ -128,6 +129,25 @@ namespace ParvNegar.Storage
                 }
             }
             return count;
+        }
+
+        private static Dictionary<int, string> ReadApplied(SqliteConnection c, IReadOnlyList<Migration> migrations)
+        {
+            var applied = new Dictionary<int, string>();
+            if (EncryptedDatabase.Scalar(c, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='schema_migrations';") != "0")
+                using (var cmd = c.CreateCommand())
+                {
+                    cmd.CommandText = "SELECT version, sha256 FROM schema_migrations ORDER BY version;";
+                    using (var r = cmd.ExecuteReader()) while (r.Read()) applied[r.GetInt32(0)] = r.GetString(1);
+                }
+            int known = migrations.Count;
+            foreach (var kv in applied)
+            {
+                if (kv.Key > known) throw new MigrationException("Database schema version " + kv.Key + " is newer than this application supports (" + known + ").");
+                if (!string.Equals(migrations[kv.Key - 1].Sha256, kv.Value, StringComparison.Ordinal))
+                    throw new MigrationException("Checksum mismatch for applied migration " + kv.Key + ".");
+            }
+            return applied;
         }
 
         private static void EnsureTable(SqliteConnection c)

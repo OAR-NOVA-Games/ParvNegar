@@ -74,7 +74,7 @@ namespace ParvNegar.Application.Security
                 if (lmk == null) return RecoveryFailed("wrong-key");
 
                 SqliteConnection c;
-                try { c = EncryptedDatabase.Open(res.Layout.Database, lmk.DatabaseKey()); MigrationRunner.Migrate(c, MigrationRunner.Embedded()); }
+                try { c = EncryptedDatabase.Open(res.Layout.Database, lmk.DatabaseKey()); MigrateSecuritySchema(c); }
                 catch (Exception ex) when (ex is DatabaseKeyException || ex is SqliteException || ex is MigrationException) { lmk.Dispose(); return RecoveryFailed("database"); }
                 var info = AccountStore.Installation(c);
                 var owner = AccountStore.ByUsername(c, canonical);
@@ -124,6 +124,8 @@ namespace ParvNegar.Application.Security
                         session.Account = AccountStore.ById(c, owner.Id);
                         var gate = FinishSignIn(session, res, rollbackDone: true);
                         if (gate == AuthResult.LicenseInvalid) throw new LicenseGateException();
+                        // The new password is already in force; a failed schema upgrade only refuses this session (retry by signing in).
+                        if (gate == AuthResult.Failed) throw new RollbackBlockedException(AuthResult.Failed);
                         session.RecoveryKeyPendingConfirmation = true;
                         newCode = IssuePendingRecoveryKey(session);
                         _state = ComputeState();

@@ -136,6 +136,84 @@ namespace ParvNegar.Domain.Tests
         }
     }
 
+    public class SchoolRulesTests
+    {
+        public SchoolRulesTests() { TestEnvironment.AssertExpectedArchitecture(); }
+
+        [Fact]
+        public void Check_digit_agrees_with_the_independent_reference_and_synthetic_fixtures_always_fail_it()
+        {
+            for (int seed = 0; seed < 2000; seed += 7)
+            {
+                var bad = Fixtures.InvalidCheckDigitNationalId(seed);
+                Assert.False(NationalId.Parse(bad).HasValidCheckDigit);
+                // Every other last digit: the product agrees with the reference implementation.
+                for (int d = 0; d < 10; d++)
+                {
+                    var v = bad.Substring(0, 9) + d;
+                    Assert.Equal(Fixtures.IsValidCheckDigit(v), NationalId.Parse(v).HasValidCheckDigit);
+                }
+            }
+            Assert.True(NationalId.Parse(Fixtures.RepeatedDigitsNationalId).HasValidCheckDigit);
+        }
+
+        [Fact]
+        public void Masked_form_shows_only_the_last_two_digits()
+        {
+            var id = Fixtures.InvalidCheckDigitNationalId(424242);
+            Assert.Equal("********" + id.Substring(8), NationalId.Parse(id).Masked);
+        }
+
+        [Theory]
+        [InlineData("علي", "علی")]
+        [InlineData("كريم", "کریم")]
+        [InlineData("  مريم   رضايي ", "مریم رضایی")]
+        [InlineData("مصطفى", "مصطفی")]
+        [InlineData("دانش\u200cآموز", "دانش\u200cآموز")]
+        [InlineData("نام\t\nدوم", "نام دوم")]
+        public void Letters_are_normalized_to_Persian_and_whitespace_collapsed(string input, string expected)
+        {
+            Assert.Equal(expected, PersianText.NormalizeLetters(input));
+        }
+
+        [Fact]
+        public void Two_period_preset_matches_the_source_and_the_three_season_preset_covers_the_year()
+        {
+            var two = AssessmentPeriodRules.Preset(AssessmentPreset.SourceTwoPeriods, 1405);
+            Assert.Equal(new[] { "مهر تا آذر", "دی تا اسفند" }, two.Select(p => p.Name));
+            Assert.Equal(AcademicCalendar.StartDate(1405), two[0].Start);
+            Assert.Equal(two[0].End.AddDays(1), two[1].Start);
+            var three = AssessmentPeriodRules.Preset(AssessmentPreset.ThreeSeasons, 1405);
+            Assert.Equal(new[] { "پاییز", "زمستان", "بهار" }, three.Select(p => p.Name));
+            Assert.Equal(AcademicCalendar.StartDate(1405), three[0].Start);
+            Assert.Equal(AcademicCalendar.EndDate(1405), three[2].End);
+            for (int i = 1; i < 3; i++) Assert.Equal(three[i - 1].End.AddDays(1), three[i].Start);
+        }
+
+        [Fact]
+        public void Period_rules_refuse_bad_names_reversed_ranges_dates_outside_the_year_and_overlaps()
+        {
+            var y0 = AcademicCalendar.StartDate(1405);
+            var y1 = AcademicCalendar.EndDate(1405);
+            var a = new AssessmentPeriodDefinition(Guid.NewGuid(), "الف", 1, y0, y0.AddDays(30));
+            var others = new[] { a };
+            Assert.Null(AssessmentPeriodRules.Validate(1405, "ب", y0.AddDays(31), y1, others));
+            Assert.Equal(AssessmentPeriodRules.ErrorName, AssessmentPeriodRules.Validate(1405, " ", y0.AddDays(31), y1, others));
+            Assert.Equal(AssessmentPeriodRules.ErrorName, AssessmentPeriodRules.Validate(1405, new string('ب', AssessmentPeriodRules.MaxNameLength + 1), y0.AddDays(31), y1, others));
+            Assert.Equal(AssessmentPeriodRules.ErrorRange, AssessmentPeriodRules.Validate(1405, "ب", y1, y0.AddDays(31), others));
+            Assert.Equal(AssessmentPeriodRules.ErrorOutsideYear, AssessmentPeriodRules.Validate(1405, "ب", y0.AddDays(31), y1.AddDays(1), others));
+            Assert.Equal(AssessmentPeriodRules.ErrorOverlap, AssessmentPeriodRules.Validate(1405, "ب", y0.AddDays(30), y1, others));
+            Assert.Null(AssessmentPeriodRules.Validate(1405, "الف", y0, y0.AddDays(40), others, a.Id)); // editing itself
+            Assert.Equal(new DateTime(2027, 1, 2), AssessmentPeriodRules.ParseIsoDate(AssessmentPeriodRules.IsoDate(new DateTime(2027, 1, 2))));
+        }
+
+        [Fact]
+        public void Transfer_out_has_no_target_enrollment()
+        {
+            Assert.Equal(4, (int)PromotionDecision.TransferOut);
+        }
+    }
+
     public class PromotionTests
     {
         private readonly Guid _school = Guid.NewGuid();

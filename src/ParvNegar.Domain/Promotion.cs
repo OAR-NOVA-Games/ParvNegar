@@ -11,6 +11,7 @@ namespace ParvNegar.Domain
         Repeat = 1,    // same grade in the target year
         Complete = 2,  // grade 6 finished; no target enrollment
         Withdraw = 3,  // leaves the school; no target enrollment
+        TransferOut = 4, // moves to another school; no target enrollment
     }
 
     public sealed class PromotionRequest
@@ -105,7 +106,7 @@ namespace ParvNegar.Domain
                 else if (targetYear.Id == sourceYear.Id || targetYear.StartSolarYear <= sourceYear.StartSolarYear) conflict = ConflictSameYear;
                 else if (src.AcademicYearId != sourceYear.Id) conflict = ConflictSourceYearMismatch;
 
-                if (conflict == null && (r.Decision == PromotionDecision.Complete || r.Decision == PromotionDecision.Withdraw))
+                if (conflict == null && (r.Decision == PromotionDecision.Complete || r.Decision == PromotionDecision.Withdraw || r.Decision == PromotionDecision.TransferOut))
                 {
                     if (r.Decision == PromotionDecision.Complete && !src.Grade.IsFinal) conflict = ConflictCompleteNotFinal;
                     else if (r.TargetClassroomId.HasValue) conflict = ConflictUnexpectedClass;

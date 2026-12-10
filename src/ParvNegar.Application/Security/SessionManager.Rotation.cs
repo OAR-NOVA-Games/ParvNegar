@@ -12,7 +12,7 @@ using ParvNegar.Storage;
 
 namespace ParvNegar.Application.Security
 {
-    public enum SecurityIntent { Rotation, Transfer }
+    public enum SecurityIntent { Rotation, Transfer, YearCorrection }
 
     /// <summary>Opaque, single-use proof of a recent Owner re-authentication (D-3A-08). Never persisted.</summary>
     public sealed class SecurityTicket

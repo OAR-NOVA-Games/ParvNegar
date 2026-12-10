@@ -525,7 +525,7 @@ namespace ParvNegar.Application.Tests
                     using (var stage = new TempDir("bk-stage"))
                     using (var info = BackupArchive.RestoreToStaging(arc, Encoding.UTF8.GetBytes("fresh backup passphrase 1405 ok"), stage.File("s"), null))
                     {
-                        Assert.Equal(3, info.SchemaVersion);
+                        Assert.Equal(4, info.SchemaVersion); // schema 4 (Phase 3B school management)
                         Assert.Equal(new[] { "keys/lmk" }, info.KeyEntryNames.ToArray());
                         var meta = Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(stage.File("s"), "meta", "layout.json")));
                         Assert.Contains(m.GenerationId, meta);

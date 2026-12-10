@@ -42,6 +42,16 @@ namespace ParvNegar.Application.Security
         public const string LicenseFloor = "license.floor";
         public const string BackupCreate = "backup.create";
         public const string GenerationRetired = "generation.retired";
+        // Phase 3B business events. Subject is an entity id; detail is an action keyword. Never names, national IDs or notes.
+        public const string SchoolYear = "school.year";
+        public const string SchoolCatalog = "school.catalog";
+        public const string StudentCreate = "student.create";
+        public const string StudentUpdate = "student.update";
+        public const string StudentDelete = "student.delete";
+        public const string StudentRestore = "student.restore";
+        public const string EnrollmentChange = "enrollment.change";
+        public const string PromotionCommit = "promotion.commit";
+        public const string YearCorrection = "year.correction";
     }
 
     public class AuditEvent

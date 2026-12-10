@@ -113,7 +113,7 @@ namespace ParvNegar.Application.Security
             try
             {
                 c = EncryptedDatabase.Open(res.Layout.Database, lmk.DatabaseKey());
-                MigrationRunner.Migrate(c, MigrationRunner.Embedded());
+                MigrateSecuritySchema(c);
                 var info = AccountStore.Installation(c);
                 var acc = AccountStore.ById(c, binding.AccountId);
                 bool consistent = info != null && info.InstallId == installId && acc != null
@@ -307,6 +307,7 @@ namespace ParvNegar.Application.Security
             var s = _session;
             Interlocked.Exchange(ref _lockRequested, 0);
             if (s == null) return;
+            CloseCorrection(s, reason == LockReason.Logout ? "logout" : "lock");
             if (s.Frozen || s.Connection == null) _journal.Append(reason == LockReason.Logout ? AuditKinds.Logout : AuditKinds.SessionLock, s.Account.Id.ToString("D"), reason.ToString());
             else
                 try { s.Audit.Append(reason == LockReason.Logout ? AuditKinds.Logout : AuditKinds.SessionLock, s.Account.Id.ToString("D"), null, reason.ToString()); }

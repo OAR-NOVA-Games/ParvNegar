@@ -620,6 +620,7 @@ namespace ParvNegar.Application.Security
         public bool Frozen { get; set; }
         internal RotationOperation Rotation { get; set; }
         internal ReauthTicket Ticket { get; set; }
+        internal YearCorrectionGrant Correction { get; set; }
 
         private readonly IClock _clock;
 

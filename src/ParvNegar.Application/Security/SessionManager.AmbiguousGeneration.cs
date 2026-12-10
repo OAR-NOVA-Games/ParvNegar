@@ -233,6 +233,7 @@ namespace ParvNegar.Application.Security
                 cS = OpenVerified(res.Layout.Database, lmkS);
                 cT = OpenVerified(cand.Database, lmkT);
                 if (cS == null || cT == null) return "database";
+                if (MigrationRunner.CurrentVersion(cS) != MigrationRunner.CurrentVersion(cT)) return "schema";
                 var installId = res.Marker.InstallId;
 
                 // Source generation G: the selected generation, frozen by exactly one operation that names this candidate.
@@ -299,9 +300,9 @@ namespace ParvNegar.Application.Security
             var c = EncryptedDatabase.Open(database, lmk.DatabaseKey());
             try
             {
-                var migrations = MigrationRunner.Embedded();
-                if (MigrationRunner.CurrentVersion(c) != migrations.Count) { c.Dispose(); return null; }
-                MigrationRunner.Migrate(c, migrations); // verifies every applied checksum; applies nothing at the current version
+                // Verified without writing. Both generations may still be at an older supported schema (an operation interrupted
+                // by an earlier release); the caller requires equal versions, and the upgrade runs after the completion settles G′.
+                if (MigrationRunner.VerifyApplied(c, MigrationRunner.Embedded()) < SecuritySchemaVersion) { c.Dispose(); return null; }
                 if (Sql1(c, "PRAGMA integrity_check;") != "ok" || Sql1(c, "SELECT count(*) FROM pragma_foreign_key_check;") != "0") { c.Dispose(); return null; }
                 return c;
             }
