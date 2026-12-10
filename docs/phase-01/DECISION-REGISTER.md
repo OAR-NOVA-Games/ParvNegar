@@ -48,9 +48,9 @@ Date: 2026-11-26. Continues `docs/phase-00/DECISION-REGISTER.md`. Status: **Appr
 | O-04 | License term, hardware binding tolerance, reissue | Phase 2 | Perpetual, one device, publisher-approved reissue |
 | O-05 | File types/limits, Office preview, export | Phase 5 | Allowlist PDF/JPEG/PNG/TXT; Office stored only |
 | O-06 | Backup passphrase policy, schedule, retention, account handling on restore | Phase 6 | Manual backup; restore re-creates envelopes for the owner, delegates re-enrolled |
-| O-07 | Required fields, target-group options, `اولویت ایثارگری` values, subjects per grade, national-ID check-digit enforcement | Phase 3 | — |
-| O-08 | Year closure exceptions, copy rules, purge policy | Phase 3 | — |
-| O-02 / O-09 | Assessment periods and print layout; reports | Phase 4/6 | — |
+| O-07 | Required fields, target-group options, `اولویت ایثارگری` values, subjects per grade, national-ID check-digit enforcement | Phase 3 | **Approved 2026-12-10** (Phase 3B prompt; `docs/phase-03b/DECISION-REGISTER.md`) |
+| O-08 | Year closure exceptions, copy rules, purge policy | Phase 3 | **Approved 2026-12-10** (purge deferred; `docs/phase-03b/DECISION-REGISTER.md`) |
+| O-02 / O-09 | Assessment periods and print layout; reports | Phase 4/6 | Period policy (EDU-03) **approved 2026-12-10**; print layout, field semantics and reports still open |
 | D-06 | PDF engine and Legacy PDF/preview route (QuestPDF eligibility, Windows 7 natives, bidi) | Before Phase 6 | Decide after Windows 7/8.1 kit results |
 | N-01 | Official Persian school name text and school logo use | Phase 3 | Owner supplies |
 | N-02 | Publisher mark placement in About/footer (mark supplied 2026-11-26; used on the splash) | Phase 2D | — |

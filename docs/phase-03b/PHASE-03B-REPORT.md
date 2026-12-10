@@ -1,6 +1,8 @@
 # Phase 3B report: school and student management
 
-- **Status:** locally qualified on `b9d9965`; draft PR pending the hosted full gate (§7).
+- **Status:** **merged and closed for development** on 2026-12-10 (PR #6, merge commit `3a4c287`). Commercial release stays blocked by the release gates in §5.
+- **Merged head:** `9d933c8cbd978f9af8a66cf520418f08bcf507bc` (product and tests qualified locally on `b9d9965`; later commit docs only).
+- **Decisive hosted qualification:** [48613348581](https://github.com/OAR-NOVA-Games/ParvNegar/actions/runs/48613348581) on `9d933c8`: locked build of all four targets, 1,970 unfiltered test executions, zero failed, zero skipped.
 - **Baseline:** `main` at `a6a12bb` (merge of PR #5).
 - **Authority:** the owner's Phase 3B implementation prompt (2026-12-10):
   - approves O-07, O-08 and the O-02 / EDU-03 assessment-period policy;
@@ -95,8 +97,26 @@ Phase 3B added the following observations.
 
 ## 7. Repository, CI and merge
 
-To be completed at merge: draft PR, hosted full gate, `Test-MergeReadiness`, merge commit, parents, tree equality and post-merge CI. CI-2 applies, with one full gate per final head; targets 200 / warning 300 Linux-minute equivalents.
+- **PR #6** ([link](https://github.com/OAR-NOVA-Games/ParvNegar/pull/6)): marked ready after the local gates, merged 2026-12-10 with a normal merge commit under the owner's Phase 3B merge authorization (P3B-MERGE). `Test-MergeReadiness.ps1 -Pr 6` reported `MERGE_READY` for head `9d933c8` and base `a6a12bb`, citing run 48613348581. Merged with `gh pr merge 6 --merge --match-head-commit 9d933c8…`.
+- **Hosted full gate:** run 48613348581: `quick`, `full-gate` and `ci-result` passed. Per combination 494, 494, 491 and 491 executions (same as local), `FAILED_RUNS=0`.
+- **Merge commit:** `3a4c2873334af584e94f931cd7a62bb6af2bee0a`. First parent `a6a12bb12fc92c3990a5f1d23716f7a4a9f64b03` (`main`); second parent `9d933c8cbd978f9af8a66cf520418f08bcf507bc` (qualified head).
+- **Tree equality:** the merge tree `23903a1c00661394a52635e50de26a4e1c01e14b` equals the head's tree.
+- **Post-merge CI:** push run [48619973919](https://github.com/OAR-NOVA-Games/ParvNegar/actions/runs/48619973919) on `3a4c287`: `quick` passed, `full-gate` skipped, `ci-result` passed with `QUALIFICATION_STATE=FULL_VALIDATION_SATISFIED_BY_EVIDENCE`.
+- **CI budget (CI-2 unchanged):** one full gate for the final head. Run 48613310561 was cancelled by concurrency after 11 seconds when the ready event superseded it. Totals: 30 Windows minutes (full gate) and about 6 Linux minutes (quick, result-only and cancelled jobs, rounded up per job), or about **66 Linux-minute equivalents** under the 2× planning convention. The repository is public, so standard hosted runners are expected to cost $0; this is a planning figure, not billing data. No billing, visibility or branch-protection change.
+- No production keys or licenses, no releases, no installer distribution, no real student data.
 
 ## 8. Phase 4 entry readiness
 
-To be completed at closure.
+Phase 3B is merged. Phase 4 (SRS §14: native profile, educational assessment and talent forms, validation and source-fidelity tests) can build on:
+
+- the per-year assessment-period catalog with stable IDs and versioned replacement (EDU-03 policy);
+- subject offerings per year and grade with a "not applicable" state;
+- annual enrollment as the anchor for per-student records, and closed-year enforcement with the scoped Owner correction.
+
+Before Phase 4 starts, the owner needs to:
+
+1. Approve the Phase 4 scope in a separate implementation prompt.
+2. Settle the remaining part of O-02: the print layout of the assessment forms and the exact source field semantics, including the seasonal linkage. The period policy itself is approved (EDU-03). Also decide the delegate permissions for entering assessments and talents (no delegate gains them automatically).
+3. Keep the release gates of §5 in force: real student data stays prohibited until they pass.
+
+Hygiene note: GitHub reports that `actions/checkout@v4`, `setup-dotnet@v4` and `upload-artifact@v4` target the deprecated Node.js 20 runtime. They currently run on Node.js 24 and pass. Updating them is a CI change for the owner to approve.
