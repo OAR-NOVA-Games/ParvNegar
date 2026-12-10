@@ -88,3 +88,7 @@ Documented in `docs/phase-03a/STORAGE-FORMAT.md`:
 - backup layout v2 (PNBK wire format unchanged).
 
 Phase 2 builds refuse schema 3 and marker V2 (tested with real Phase 2 binaries).
+
+## 8. Phase 3B (2026-12-10): database schema 4
+
+Migration `0004_school_management.sql` adds the school catalogs, annual enrollment values, guardians, the promotion journal and the year-correction table. Backup layout V2 and PNBK v1 are unchanged; archives record schema 4. Phase 3A and Phase 2 builds refuse schema 4. Details: `docs/phase-03b/STORAGE-FORMAT.md`.
