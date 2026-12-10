@@ -43,3 +43,35 @@
 | ParvNegar.Storage.dll x64 / x86 | `2ffb36004c3ed3fc` / `099a89fe9ca83b89` |
 
 After gate 12, only documentation and screenshots changed. Under CI-2 they are not build-affecting (TEST-EVIDENCE §3.4).
+
+## 4. December 10 recovery-gap qualification
+
+The locally qualified product and test changes are in `42731f974664fff011daa4290cc97aa240f7dc3b`. Qualification ran from the working tree before that commit. The input manifest was checked again after the gates with zero mismatches.
+
+- The clean locked build completed with `BUILD_OK` for all four targets and zero warnings. Times were 15 s (Modern x64), 18 s (Modern x86), 19 s (Legacy x64), and 15 s (Legacy x86). Local log: `artifacts/logs/build-locked.log`.
+- Cross-edition completed with 297 passing rows and `FAILED_CHECKS=0`. The later additions to the Phase 2 downgrade gate touch only its qualification project and runner comments. See CROSS-EDITION-EVIDENCE §5 for recovery-chain coverage.
+- The first four-combination test attempt stopped under memory pressure and produced an empty log. It yielded no pass or fail result.
+
+The local SHA-256 manifest `artifacts/logs/phase-03a-closure-inputs.sha256` records tracked and new non-documentation inputs for the closure qualification. Its SHA-256 is `1d4dda901ac329b27b085050df44cb099a5ba7670e54d1c0cd60362f73243d84`.
+
+| Smoke/test build | ParvNegar.exe SHA-256 |
+|---|---|
+| Modern x64 | `b7e58ec358e462b2ec7b12904383e479874d714cb8c837bbdbfcb6e7ef1c76eb` |
+| Modern x86 | `6e58da1c1d5e9bba323ccb0c83b51280a45f25a807ccbdd93aee1d7d6867de0a` |
+| Legacy x64 | `7c5c19c51038c895824b0d06ca14e4e8e09d14a4da92bdf37717227a5289f06b` |
+| Legacy x86 | `7aa00a5cc14462d6420112bf7c328d5879aff50025eb9b1e46bc31329e292166` |
+
+| Local closure gate | Result | Exit |
+|---|---|---:|
+| Complete test matrix | All 24 project runs passed, 1,778 tests passed with zero failures and zero skips | 0 |
+| Phase 2 downgrade | 16/16, including missing-witness refusal | 0 |
+| UI smoke | Modern x64 and Legacy x86 passed both flows in Light and Dark | 0 per target |
+| Compatibility kit | 40,801,915 bytes, SHA-256 `56f4ec07463e46ff94a08916a77782bbb91dc633f339983242f1aede0c7a4058` | 0 |
+| Compatibility kit smoke | 6/6 each on Modern x64 and Legacy x86 on Windows 11 | 0 per target |
+| Development release-profile rejection | All four expected development-profile and trust-anchor reasons | 1 (expected) |
+| Native import scan | `WINDOWS7_BLOCKERS=0` | 0 |
+| Dependency audit | No vulnerable dependencies reported across 15 projects | 0 |
+| CI mapping and hygiene gate self-tests | 85 and 28 cases passed, respectively | 0 per script |
+| Repository hygiene and issuer isolation | `HYGIENE_OK`, `ISOLATION_OK` | 0 per script |
+
+Local logs are under `artifacts/logs/phase-03a-closure-*.log`. The unfiltered test run took about 19 minutes on Windows 11 Home x64 (10.0.26300) with .NET SDK 10.0.401. The kit and native import scan provide development evidence for these runs. Actual runtime qualification of older Windows versions and a genuine x86 OS remains a separate release gate.

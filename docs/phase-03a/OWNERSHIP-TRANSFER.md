@@ -20,9 +20,16 @@
 | `SetRole` never creates an Owner; a disabled former Owner cannot be re-enabled | `TransferTests.Invalid_recipients_…`, `…existing_delegate_…` |
 | License and school data unchanged; no publisher involvement | records digest equal; floor test `LicenseFloorTests.Floor_survives_rotation_and_transfer` |
 | Cross-edition: transfer by one build, sign-in by all four | `Run-CrossEdition.ps1` (GEN_TRANSFER, GEN_VERIFY) |
+| Transfer interrupted after P6 with the witness lost: the outgoing Owner's RK_G plus the recipient's RK′ complete it forward for the recipient only (D-3A-11) | `AmbiguousGenerationTests` (existing delegate, new account, committed with reverted marker); `Run-CrossEdition.ps1` (GEN_INTERRUPT_COMMIT transfer, GEN_COMPLETE) |
 
 ## Not guaranteed (shown in the Persian UI)
 
 - A local administrator keeps access.
 - A person who watched the new credentials being typed knows them.
 - A person who copied the data, a backup or the LMK earlier keeps that copy.
+
+## Interrupted transfer without a verifiable witness (D-3A-11, 2026-12-10)
+
+- Both keys are needed: the outgoing Owner's previous recovery key (provenance only) and the recipient's new recovery key. The successor named in the flow must be G′'s Owner, so the completion can only finish the transfer; it cannot hand the installation back to the outgoing Owner.
+- The Persian screen asks the outgoing Owner to type the previous key personally and not to show it to the recipient.
+- If the outgoing Owner is unavailable or refuses, the installation stays closed and both generations are kept. This is the stated availability trade-off.

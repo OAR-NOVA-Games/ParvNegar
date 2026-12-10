@@ -20,7 +20,8 @@
 | Signed-in Owner import | pending → compare-and-set → replace (`DurableFile.Replace`) → anchor rebuilt from the floor |
 | Sign-in gate | Foreign → refused. Lower, conflict or unknown identity → Owner gets `LicenseRepairRequired`, delegates are refused. Higher → advanced |
 | Narrow sign-in exception | A pending candidate that verifies for this hardware and product allows sign-in and recovery; the gate then decides |
-| Repair state | License import and sign-out only; `Demand` refuses every permission |
+| Repair state | License import and sign-out only; `Demand` refuses every permission. The Persian status line says that the recorded revision floor is newer than the installed license (`Strings.LicenseRepairFloorNewer`, 2026-12-10); it no longer claims that a newer file is installed on this computer |
+| Ambiguous S3′ completion (D-3A-11) | G′ must carry the same license id as G and a floor not lower than G's; the entitlement must be installed or pending for the same license id. Otherwise the completion is refused (`LicenseInvalid` or `Refused`) and nothing is written |
 
 ## Tests
 

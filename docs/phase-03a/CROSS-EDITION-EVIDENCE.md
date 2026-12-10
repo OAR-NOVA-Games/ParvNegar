@@ -55,3 +55,27 @@ Protected files are every file except the pre-unlock throttle and journal, the l
 **Every build performs every operation** on an installation made by another build, and every final installation is verified by all four builds. Direct rotation or transfer was not run for every one of the 16 ordered pairs. Formats are identical across builds, and the Phase 1/2 matrix proves that every build reads every other build's files.
 
 Earlier development runs of the same script (237/237 on `78a205a`) are superseded by this result.
+
+## 5. Ambiguous S3′ completion chains (D-3A-11, added 2026-12-10)
+
+After step 9, each producer's installation continues (60 new rows; P+k as in §1):
+
+| # | Build | Command | Expected |
+|---|---|---|---|
+| 10 | P+1 | `gen-interrupt-commit` (rotation by the heir) | Real kill right after P6 (`rotation.after-staging-rename`); exit −1 accepted for this step only |
+| 11 | script | remove `generation-witness.json` | exactly one witness exists |
+| 12 | P+2 | `gen-ambiguous` | `GenerationAmbiguous`, no session, completion offered |
+| 13 | P+3 | `gen-complete` with RK_G (rk3) and RK′ (rk4) | validation, completion, replacement key confirmed, maintenance declined; generation 5 |
+| 14 | all four | `gen-verify` heir, new password, generation 5 | audit intact, one Owner, record digest equal |
+| 15 | P+2 | `gen-interrupt-commit` (transfer to `heir2.synthetic`) | real kill right after P6 |
+| 16 | script | remove the witness | — |
+| 17 | P+3 | `gen-ambiguous` (outgoing Owner) | `GenerationAmbiguous` |
+| 18 | P | `gen-complete` with RK_G (rk5) and RK′ (rk6), successor `heir2.synthetic` | generation 6 |
+| 19 | all four | `gen-verify` heir2, generation 6 | as step 14 |
+| 20 | P+1 | `gen-oldkey` (rk5) | `InvalidCredentials` |
+
+**Result (working tree on `687d7fa` plus the closure changes, 2026-12-10):** `Run-CrossEdition.ps1` exit 0, `FAILED_CHECKS=0`, **297/297 PASS** (the 237 earlier rows unchanged plus 60 new). The first run of the new chains reported 8 FAIL rows, all of them the kill step itself: the script treated the deliberate exit −1 as a failure while the step line said PASS. The script now accepts exit −1 only for `gen-interrupt-commit` and only when the line reports the kill at `rotation.after-staging-rename`. Every other row passed in both runs.
+
+**Pair coverage of the new rows:** each of the four builds performs the kill, the detection and the completion on an installation that another build interrupted (for the transfer, P completes after P+2 interrupted it). Final verification covers 16 of 16 ordered pairs, twice.
+
+**Downgrade:** see §3; rerun on the final head is listed in PHASE-03A-REPORT §8a.

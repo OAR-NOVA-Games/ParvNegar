@@ -26,3 +26,10 @@ All earlier decisions stay in force: `docs/phase-01/DECISION-REGISTER.md` and `d
 | D-3A-08 | Re-authentication at most 2 minutes old at operation start, measured on the monotonic clock and bound to session, installation, operation and intent. It is not a deadline for the native rekey | **Approved 2026-12-04** |
 | D-3A-09 | A minimal Owner-only encrypted backup dialog after a successful rotation or transfer; the full UI stays Phase 6 | **Approved 2026-12-04** |
 | D-3A-10 | No extended retention: retire promptly after the verified commit and the fresh-backup offer (accepting is optional; a failed or declined backup is never shown as success) | **Approved 2026-12-04** |
+
+## Recovery-gap amendment (approved 2026-12-10 by the owner's recovery-gap closure prompt)
+
+| ID | Approved policy | Status |
+|---|---|---|
+| D-3A-11 | Narrow amendment to D-3A-02 for the ambiguous S3′ state (marker selects G, a final-name target G′ exists, the witness is absent or unverifiable). **Explicit forward completion only**, never automatic and never backwards. The current format offers no independent lineage proof for RK′ alone, so the approved conservative fallback applies: RK_G (source provenance only) and RK′ (successor authority) are both authenticated, the authenticated source and target rows must agree, both generations are checked, and the successor confirms. The commit reuses P7/P7a, then standard recovery of the successor. A missing key, a contradiction or unprovable authority stays fail-closed. Ordinary rollback, roll-forward and recovery are unchanged. ADR-P3A-05 | **Approved 2026-12-10** (policy); mechanism selected per the prompt's §3 decision rule |
+| P3A-MERGE-HOLD | PR #4 is not authorized to merge on the earlier green CI; the old merge command for `687d7fa` is superseded | **Recorded 2026-12-10** |

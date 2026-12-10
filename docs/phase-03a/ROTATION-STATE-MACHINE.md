@@ -8,6 +8,7 @@
 |---|---|---|---|
 | S0 / S6 | no open row, or target `complete` | none | — |
 | S1–S3′ | `source` row in the selected generation | `RollbackIfFrozen`: the exact target staging and final directories are deleted (only with a witness that names G when a final-name target exists), then the source row | Owner sign-in or recovery; delegates get `MaintenanceInProgress` |
+| S3′ ambiguous (final-name G′, marker selects G, no verifiable witness, exactly one candidate) | `RollbackIfFrozen` returns `GenerationAmbiguous`; nothing is deleted or written | Dual-key coordinator only (ADR-P3A-05): validate RK_G + RK′ and lineage, explicit confirmation, P7/P7a, then standard recovery for the successor | Owner (source key) and successor (target key) |
 | S4a | target `confirmed` in the selected G′ | `EvaluateMaintenance`: set `committed` (roll forward); the witness is rewritten | Owner sign-in or recovery |
 | S4b | target `committed` | backup offer (`CreateFreshBackup`, `DeclineFreshBackup`) | Owner |
 | S5 | target `retiring` | `TryRetire` (automatic at sign-in; `RetryRetirement` when blocked) | Owner |

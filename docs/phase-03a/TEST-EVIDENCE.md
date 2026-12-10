@@ -119,6 +119,7 @@ Failed: 0. Skipped: 0. No reruns. The real process architecture is asserted in e
 | `LicenseFloorTests` | 15 | Migration matrix (4), higher anchor without a better license, untrusted anchor, advance, lower and conflict, Owner-only repair from a lost anchor with an older license, pre-unlock staging, staged conflict discarded, wrong device with a pending reissue (sign-in), **foreign pending license never replaces the working one**, **recovery with a pending reissue**, floor across rotation and transfer, interrupted import |
 | `AuditGenerationTests` | 7 | 20 generations with 4 descriptors retained, pruning into segments, empty generations, wrong key, separators, Phase 2 rows, 50,000 events |
 | `GenerationCrashTests` | 30 | CRASH-SAFETY-EVIDENCE (child-process kills, timed native kill, **S3′ plus reinstall**) |
+| `AmbiguousGenerationTests` (added 2026-12-10, D-3A-11) | 24 | Rotation and transfer completion after a reinstall or a removed witness; committed with a reverted marker; stable states unchanged; wrong, swapped and throttled keys; staging leftovers, several candidates, junctions; forged, transplanted and tampered candidates (student insert, forged audit, initiator change, state, floor, corrupt page); license missing, foreign or pending; lock, expiry, cancel, password policy and admission refusal; 8 real child-process kill points; retirement kill; a signed-in session cannot use the coordinator |
 
 **Phase 3A additions per combination:** 4 + 89 + 4 = 97 new cases (89 = 33 + 4 + 15 + 7 + 30).
 
@@ -131,3 +132,20 @@ These need an old build or long runtimes, so they have their own scripts:
 ### 3.4 Changes after qualification
 
 Only `docs/**` (reports and screenshots) changed after the gates. CI-2 classifies `docs/**` as documentation, not build-affecting. The hosted gate qualifies the final PR head.
+
+### 3.5 Recovery-gap closure (2026-12-10)
+
+- `AmbiguousGenerationTests`: 24 new cases per combination. Two `GenerationCrashTests` cases now expect `GenerationAmbiguous` and assert that nothing is written.
+- The complete unfiltered `test.ps1 -NoBuild` run passed all 24 project runs, with 1,778 tests passed, zero failed, and zero skipped. Exit 0. The suite asserts the real process architecture. Local evidence: `artifacts/logs/phase-03a-closure-tests.log` and `artifacts/test-results/`.
+
+| Combination | Total passed | Application passed | Original generation-crash cases | New ambiguous-generation cases |
+|---|---:|---:|---:|---:|
+| Modern x64 | 446 | 203 | 30 | 24 |
+| Modern x86 | 446 | 203 | 30 | 24 |
+| Legacy x64 | 443 | 203 | 30 | 24 |
+| Legacy x86 | 443 | 203 | 30 | 24 |
+
+Each combination ran the eight-case interrupted-completion crash theory and the separate interrupted-retirement case. The three-test difference between Modern and Legacy comes from the existing licensing test inventory.
+
+- The real Phase 2 binaries at `0c63d8f812d7d2439275e6481c15d12173dae544` passed four downgrade cases per combination, 16 total. The new missing-witness case exercises password change and recovery through Phase 2 and checks that Phase 3A still reports the ambiguous state without opening a session. The marker, database, envelopes, and other protected files stayed byte-identical across the old binary's calls. The snapshot excludes the lock file, pre-unlock throttle and journal, and SQLite WAL/SHM sidecars.
+- The first downgrade attempt failed at restore when NuGet vulnerability data was unreachable. The retry used a process-local direct route to nuget.org, kept vulnerability auditing enabled, used locked restore, and completed with `DOWNGRADE_FAILED_RUNS=0` and exit 0. Local log: `artifacts/logs/phase-03a-closure-downgrade-retry.log`.

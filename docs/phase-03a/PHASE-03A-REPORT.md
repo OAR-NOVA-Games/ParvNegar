@@ -1,9 +1,9 @@
 # Phase 3A report: cryptographic lifecycle, LMK rotation and ownership transfer
 
-- **Status:** implemented and locally qualified. **Waiting for owner merge review** (PR #4). Not merged.
+- **Status:** the original Phase 3A implementation was locally and remotely qualified on December 4. The December 10 recovery-gap amendment is implemented and its qualification is tracked in §8a. Owner merge review is required for PR #4.
 - **Baseline:** `9cc5a1c`.
-- **Qualified source:** `3cc4783fe8ba9862d9e83471869028ed0b4e1435`.
-- **Final hosted run:** recorded in the PR and in §11.
+- **December 4 qualified source:** `3cc4783fe8ba9862d9e83471869028ed0b4e1435`.
+- **December 4 hosted run:** [47414779035](https://github.com/OAR-NOVA-Games/ParvNegar/actions/runs/47414779035), on PR head `687d7fa`.
 
 ## 1. Executive summary
 
@@ -11,13 +11,13 @@
 - **Ownership transfer** uses the same coordinator.
 - **Audit history:** sealed with keyless SHA-256 segments under an authenticated catalog.
 - **License floor:** durable and authoritative in the encrypted database, with Owner-only restricted repair.
-- **Local results on the final source:**
+- **December 4 local results:**
   - 1,682 test executions (0 failed, 0 skipped);
   - 30 child-process crash scenarios on each of 4 combinations;
   - cross-edition 237/237;
   - real Phase 2 binaries refuse every Phase 3A state;
   - UI evidence PASS on Modern x64 and Legacy x86.
-- **Remaining:** one recovery blocker (§8) and the platform release gates (§10).
+- **Remaining:** hosted qualification for the recovery-gap amendment, owner merge review, and the platform release gates (§10).
 
 ## 2. PR #3 and baseline
 
@@ -71,44 +71,53 @@ See LMK-ROTATION-ARCHITECTURE, ROTATION-STATE-MACHINE and DURABLE-RECOVERY-MATRI
 | 4.1 Directory flush | Not implemented; documented and the dead code removed. Process-crash safety rests on the ordering in ARCHITECTURE §3; power loss is a release gate |
 | 4.2 Staging never authoritative; old credentials refused after the commit | Confirmed by tests (crash matrix, `Old_generation_files_copied…`) |
 | 4.2 Stale marker and witness | Roll-forward only from a verified witness. Tamper and dotted ids fail closed; unknown directories are kept. The P7→P7a window is covered by the `after-marker` crash case. The hostile "revert marker and witness" case stays a documented residual threat (THREAT-MODEL T-29) |
-| 4.2 S3′ after a Windows reinstall | **Defect fixed:** recovery threw an exception instead of failing closed (`87a47d8`, regression test). **The recovery workflow is unresolved:** §8 |
+| 4.2 S3′ after a Windows reinstall | **Defect fixed:** recovery threw an exception instead of failing closed (`87a47d8`, regression test). **Recovery workflow closed** by the dual-key forward completion (D-3A-11, ADR-P3A-05): §8 and §8a |
 | 4.2 Reinstall on stable and maintenance generations | Recovery and re-binding work (2 new tests) |
 | 4.2 Backup offer and retirement by the authorized Owner only | Only after a fresh G′ sign-in by G′'s Owner. A failure is not counted as acceptance. Retirement is non-destructive on unknown entries (tests) |
 | 4.3 License floor and pending exception | Revision-1 rule only for the state-0 migration. Compare-and-set without `<=`. Tested: foreign pending discarded; a wrong-device pending reissue at sign-in and at recovery; Owner-only repair; no protected access (service and UI) |
 | 4.4 Audit, Owner, ticket and lock invariants | Confirmed (tests listed in TEST-EVIDENCE §3.2). Lock ordering is simulated in process; real OS events are NOT RUN |
 | 4.5 Evidence precision | Corrected: 30 scenarios × 4 combinations; the native kill is timed; the cross-edition pair coverage is stated per operation; the license repair UI is now end to end |
 
-## 8. Recovery blocker: S3′ combined with a Windows reinstall
+## 8. Recovery gap: S3′ without a verifiable witness (closed)
 
 **Situation:**
-1. A rotation is interrupted after the staging directory was renamed to its final name (P6) and before the marker replace (P7).
-2. Later, Windows is reinstalled, or the DPAPI machine key otherwise changes.
+1. A rotation or transfer is interrupted after the staging directory was renamed to its final name (P6) and before the marker replace (P7).
+2. Then the witness becomes unverifiable: Windows is reinstalled (the DPAPI machine key changes and the guard key is re-created), or the witness file is removed.
 
-The guard key is then re-created, so the witness cannot be verified. Without it, the application cannot tell "never committed" from "committed, then the marker was reverted".
+Without the witness, local evidence cannot tell "never committed" from "committed, then the marker was reverted".
 
-**Current behaviour (tested):**
-- Sign-in and recovery return `GenerationInvalid`.
-- Nothing is deleted. The marker still selects G, and both generations are kept.
+**Behaviour before the closure:** sign-in and recovery returned `GenerationInvalid`; nothing was deleted; no supported way forward existed.
 
-**Usable credentials in this state:**
-- RK_G opens G's recovery envelope.
-- RK′ was confirmed in the staging database, but it opens only the unselected G′.
-- The Owner's G′ password envelope is bound to the old device secret, so it is unusable after a reinstall.
+**Owner decision (2026-12-10, D-3A-11):** a narrow amendment to D-3A-02. Only explicit forward completion is allowed in this exact state. The application never selects a generation by itself, and RK_G alone never rolls back. Details: `adr/ADR-P3A-05-ambiguous-generation-completion.md`.
 
-**Proposed Owner-controlled procedure (not implemented; needs an owner decision):**
-- The Owner presents RK′ to an explicit "complete the interrupted rotation" action, which:
-  1. opens G′ with RK′;
-  2. checks that the target row in G′ is `confirmed` and names G as the source;
-  3. republishes the marker to G′ (roll forward to the generation that this Owner confirmed);
-  4. re-binds the device.
-- Presenting RK_G alone would **not** roll back automatically, because that is the attacker's direction.
-- Nothing is selected or deleted without the Owner's key for the target.
+**Trust analysis (ADR-P3A-05, "Trust analysis"):** every fact inside G′ is protected only by LMK_G′, which RK′ opens. Anyone who can write the folder can build a G′ that looks valid under a key they chose. No independent lineage evidence exists after a reinstall. The single-key (RK′) path was therefore rejected and the conservative dual-key fallback implemented.
 
-**Why I stopped short:** this adds a recovery path and a policy, an exception to D-3A-02 in the ambiguous case. **Escalated for decision before merge.**
+**Behaviour now:**
+- Sign-in and recovery return `GenerationAmbiguous` (instead of `GenerationInvalid`) only in the exact state: the marker selects G, no witness verifies, and exactly one final-name candidate G′ exists. Every other unresolved case still returns `GenerationInvalid`.
+- Nothing is written or deleted by a failed sign-in or recovery attempt in this state (test: protected-file hashes unchanged).
+- A dedicated coordinator offers "complete the interrupted security operation":
+  1. **Validate (no writes):** throttled; both recovery keys (RK_G and RK′) must open their envelopes; RK_G proves only who started the operation. Mutual lineage is proved between the source row in G and the target row in G′ (ids, numbers, kind, initiator, sealed audit head sequence and MAC). Both databases pass integrity, foreign-key, schema, single-Owner and audit checks. The business-data digest must be equal. The license id must match, the floor must not decrease, and the entitlement must be installed or pending. The successor username must be G′'s Owner.
+  2. **Confirm:** a non-sensitive summary (operation kind, generation numbers, successor) and an explicit acknowledgement; the successor sets a new password.
+  3. **Commit:** admission re-checks the same candidate, marker and target; the marker is replaced with the P7 protocol; the witness is written (P7a).
+  4. **Standard recovery** for the successor (device re-binding, new password, replacement recovery key; RK′ stays valid until the replacement is confirmed).
+  5. **Maintenance** after a fresh successor session: P8 roll forward, backup offer, retirement of G. G is not deleted before the backup decision.
+- Each step is restartable. A crash after the marker commit leaves a committed G′ that standard recovery with RK′ completes (`CommittedRecoveryPending`). A commit that could not finish P8 returns `CommittedPendingMaintenance`, which is distinct from `Success`.
+- The old LMK is never stored, exported or kept under the new one. The source key is used only in memory to authenticate and is wiped.
 
-**Probability and impact:**
-- It needs a crash inside a window of a few milliseconds, followed by a Windows reinstall before the next sign-in.
-- Data is not lost: both generations are kept on disk.
+**Residual risks (ADR-P3A-05, "Consequences and limits"):** a holder of both an old RK and write access inside the retirement window; a local administrator; a full-folder rollback. Availability trade-off: if either recovery key is lost in this state, the installation stays closed and both generations are kept.
+
+## 8a. Recovery-gap closure: evidence
+
+| Gate | Result |
+|---|---|
+| Unit and crash tests (Application, net10 x64) | 203 / 203 passed, including 24 new test cases in `AmbiguousGenerationTests` and 2 updated `GenerationCrashTests` |
+| All four combinations (`test.ps1 -NoBuild`) | 1,778 passed, zero failed, zero skipped. 446 per Modern target and 443 per Legacy target (TEST-EVIDENCE §3.5). |
+| Cross-edition (`Run-CrossEdition.ps1`) | 297 / 297 PASS: the earlier 237 rows unchanged, plus 60 rows for a real kill right after P6 by one build, detection by a second build, dual-key completion by a third and verification by all four. Run once for a rotation and once for a transfer per producer (CROSS-EDITION-EVIDENCE §5) |
+| Real Phase 2 downgrade | 16 / 16 PASS, four cases on each of four combinations. Includes the stale V1 marker with the witness missing. Protected files stayed byte-identical (TEST-EVIDENCE §3.5). |
+| UI smoke, Persian RTL, Light and Dark | Modern x64 and Legacy x86: PASS (steps 01–31 and 33–41, real DevTool kill after P6, witness removed). Legacy passed with a short synthetic output path after an I/O failure on the first attempt. See UI-UX-REPORT §8. |
+| No format change | Marker, witness, envelope and database formats unchanged; no version bump needed |
+
+The other local gates passed, including compatibility kit and smoke, dependency audit, native imports, privacy and issuer isolation, CI self-tests, and the expected rejection of the development build by the production release-profile check. See BUILD-EVIDENCE §4 for terminal exit codes, hashes and log names.
 
 ## 9. CI and budget
 
@@ -127,14 +136,13 @@ The guard key is then re-created, so the witness cannot be verified. Without it,
 
 ## 11. Repository and PR status
 
-- **Branch:** `feat/phase-03a`, pushed. PR #4 was marked ready for the one hosted full gate. The final head, base and run are recorded in the PR.
+- **Branch:** `feat/phase-03a`, PR #4. The December 4 hosted gate covered `687d7fa`. The recovery-gap amendment requires a new hosted full gate on the exact final integration inputs, followed by the merge-readiness check.
 - **No merge,** no Phase 3B, no production keys or licenses, no releases, no visibility or billing change.
 
 ## 12. Outstanding owner decisions
 
-1. The S3′ plus reinstall recovery procedure (§8).
-2. Merge of PR #4.
-3. Phase 3B entry decisions O-07 and O-08 (still pending; no student-management work started).
+1. Merge of PR #4 (the recovery gap of §8 is closed by D-3A-11; merge stays on hold until the owner reviews the closure, P3A-MERGE-HOLD).
+2. Phase 3B entry decisions O-07 and O-08 (still pending; no student-management work started).
 
 ## 13. Phase 3B readiness
 

@@ -181,6 +181,8 @@ This keeps the snapshot copied at P2 equal to the source for the whole operation
 ### 4.7 Roll back or roll forward at S3 **[OWNER]**
 
 > **Decided (D-3A-02): roll back** before the marker commit, including S3 and S3′. Roll forward after it. See §18.3.
+>
+> **Amended (D-3A-11, 2026-12-10):** in S3′ without a verifiable witness the rollback is not safe and is never chosen. Only explicit dual-key forward completion is allowed. See §18.13 and ADR-P3A-05.
 
 - **Recommended: roll back.** The commit point is the marker replace (P7), and that is the only rule.
   - S3 lasts one directory rename and one file replace with no user interaction, so the window is very short.
@@ -789,3 +791,20 @@ The audit head used for sealing is read after P1 commits, so the `rotation.begin
 ### 18.12 Implementation status
 
 Implemented in the commits after this amendment. The test mapping is in TEST-EVIDENCE §3 and later sections.
+
+### 18.13 Ambiguous S3′: dual-key forward completion (D-3A-11, 2026-12-10)
+
+Narrow amendment to D-3A-02 and §18.3. Full rationale, trust analysis and state table: `adr/ADR-P3A-05-ambiguous-generation-completion.md`.
+
+- **Exact state:** the marker selects G; no witness verifies (missing, unparseable, wrong install id, failed MAC, or a re-created guard key); exactly one final-name directory G′ exists besides G under a real (non-reparse) `generations/` folder with at most 64 entries and no staging leftover. Sign-in and recovery return `GenerationAmbiguous` and write nothing (§18.11 freeze). Every other unresolved case keeps `GenerationInvalid`.
+- **Never:** automatic selection by order, timestamps, marker text, a flag, the largest number or an old key; rollback on RK_G alone; an arbitrary selector; retaining the old LMK.
+- **Coordinator (`SessionManager.AmbiguousGeneration.cs`):** available only without a session and only in the exact state.
+  - A1 `ValidateInterruptedGeneration(RK_G, successor, RK′)`: throttle (`recovery` key), both envelopes authenticated, mutual lineage (§ADR), integrity, schema, single Owner, audit, digest, license id, floor and entitlement checks. No writes. On success the context keeps only the target LMK in memory, bound to the lock epoch and the inactivity timeout.
+  - A2 `CompleteInterruptedGeneration(newPassword)`: password policy, then admission under the gate (same candidate, same marker, target unchanged).
+  - A3 marker replace with the P7 protocol (read-back on an I/O error; `CommitFailed` if not committed).
+  - A4 witness write (P7a).
+  - A5 standard recovery for the successor (`RecoverOwnerCore`), which re-binds the device and issues a replacement recovery key. RK′ stays valid until it is confirmed. Failure after A3 returns `CommittedRecoveryPending`; standard recovery with RK′ finishes it.
+  - A6 maintenance after a fresh successor session: P8 roll forward, backup offer, retirement.
+- **Fault points:** `ambiguous.after-admission`, `ambiguous.after-marker`, `ambiguous.after-witness` (crash theory in `AmbiguousGenerationTests`).
+- **Commit result split:** `RotationResult.CommittedPendingMaintenance` is returned when the marker shows the commit happened but P8 did not finish in the same call; it is never reported as `Success`.
+- **No format change.**

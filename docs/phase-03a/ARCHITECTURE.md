@@ -16,6 +16,7 @@
 | Signed payload identity, `Conflict` status | `src/ParvNegar.Licensing/Artifacts.cs` (`LicenseCheck.PayloadSha256`, `Staged`) | §18.8 |
 | Logical database equality, in-memory backup entries | `src/ParvNegar.Storage/EncryptedDatabase.cs` (`DatabaseDigest`), `BackupArchive.cs` (`FromBytes`, `FromMasterKey`, stage hook) | §6.4, §18.9, §13 |
 | Persian UI | `src/ParvNegar.App/ViewModels/SecurityPages.cs`, `Views/Pages/RotationView.xaml`, `MaintenanceView.xaml`, `LicenseRepairView.xaml`, `SecurityView.xaml`, `Strings.cs` | §11 |
+| Ambiguous S3′ dual-key completion (D-3A-11) | `SessionManager.AmbiguousGeneration.cs` (`FindAmbiguousCandidate`, `ValidateInterruptedGeneration`, `ProveLineage`, `CompleteInterruptedGeneration`), `RecoverOwnerCore` in `SessionManager.Recovery.cs`; UI `InterruptedOperationPageViewModel`, `Views/Pages/InterruptedOperationView.xaml` | §18.13, ADR-P3A-05 |
 | Crash points | `DataRootGuard.cs` (`FaultPoints`), `tests/ParvNegar.FaultHost` | §14 |
 
 ## 2. States
@@ -33,7 +34,7 @@
   - the envelopes are written by `AtomicFile` (write-through, `Flush(true)`).
 
   P6 is `Directory.Move`, which is MoveFileEx without write-through. Under the tested **process-crash** model, the rename is atomic (NTFS metadata journaling), and a failed rename is rolled back by `Abort`. P7 is `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)`, and an error is followed by a read-back of the marker. **Physical power-loss durability is not claimed:** a VM hard reset on disposable synthetic installations, plus real filesystem and device durability qualification, are mandatory pre-release gates.
-- **Reported commit with P8 incomplete:** if the marker read-back proves the commit but the P8 database update fails, `Commit` reports success. The commit is durable, and the next Owner sign-in finishes P8 (roll forward, S4a).
+- **Reported commit with P8 incomplete:** if the marker read-back proves the commit but the P8 database update fails, `Commit` returns `CommittedPendingMaintenance` (changed 2026-12-10; it previously reported `Success`). The commit is durable, the new recovery key is valid, and the next Owner sign-in finishes P8 (roll forward, S4a). The UI says so in Persian and never claims completion.
 - **§18.1, witness at setup:** setup writes the generation-1 witness immediately after publishing the installation. Installations created before Phase 3A get it at their first schema-3 sign-in. That is the normal case, and no `security.failure` is recorded for it.
 - **§18.8, setup floor:** setup records the verified license's revision and payload hash in the encrypted floor (state 1). The migration path (state 0) applies only to Phase 2 installations.
 - **§18.8, revision-1 anchor:** an anchor whose `max_revision` is 1 counts as no ordering evidence, because revision 1 is the minimum of every license. It is also the placeholder that the Phase 2 anchor restore wrote. Without this rule, a Phase 2 placeholder would have forced a reissue for a legitimate revision-1 license.
