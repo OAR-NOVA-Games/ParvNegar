@@ -82,6 +82,8 @@ namespace ParvNegar.DevTool
                                     ("$i", Guid.NewGuid().ToString("D")), ("$n", Program.StudentName + " " + i), ("$k", "synthetic-" + i), ("$t", "2026-12-04T08:00:00.000Z"));
                             return 0;
                         });
+                        var school = SeedSchool(sm, Read(a[6]));
+                        if (school != null) return Line("SETUP", false, "school " + school);
                         if (!sm.CreateDelegate(sm.Token, DeputyUser, "معاون نمونه", Read(a[7]), out var dep).Ok) return Line("SETUP", false, "delegate");
                         sm.SetPermissions(sm.Token, dep, new[] { Permissions.StudentView });
                         return Line("SETUP", true, "generation 1 digest " + Digest(sm));
@@ -210,6 +212,21 @@ namespace ParvNegar.DevTool
                         Console.WriteLine("DIGEST\t" + Digest(sm));
                         return 0;
                     }
+                    case "gen-legacy-digest":
+                    {
+                        // a: root anchors user pwFile expectedLegacyDigest. Upgrade check (Phase 3A -> 3B): the student rows a
+                        // Phase 3A build digested (gen-digest of that build) are unchanged after the schema 4 migration.
+                        var r = LoginWait(sm, a[3], Read(a[4]));
+                        if (!r.Ok || sm.State != AppState.Authenticated) return Line("LEGACY", false, "login " + r.Result + " " + sm.State);
+                        var legacy = LegacyDigest(sm);
+                        var schema = sm.Run(sm.Token, Permissions.StudentView, (c, tx, actor) =>
+                        {
+                            using (var cmd = c.CreateCommand()) { cmd.Transaction = tx; cmd.CommandText = "SELECT max(version) FROM schema_migrations;"; return Convert.ToInt32(cmd.ExecuteScalar()); }
+                        });
+                        var v = sm.VerifyAudit(sm.Token);
+                        return Line("LEGACY", legacy == a[5] && schema == ParvNegar.Storage.MigrationRunner.Embedded().Count && v.Intact,
+                            "schema " + schema + " audit " + (v.Intact ? "intact" : v.Problem) + " generation " + sm.GetSecurityStatus(sm.Token).GenerationNumber + " students " + (legacy == a[5] ? "equal" : "DIFFERENT"));
+                    }
                     case "gen-oldkey":
                     {
                         // a: root anchors ownerUser oldRecoveryFile: an earlier recovery key must not work any more.
@@ -221,7 +238,35 @@ namespace ParvNegar.DevTool
             }
         }
 
+        /// <summary>Every row of every school table (schema 4), so rotation, transfer and recovery across editions carry them all.</summary>
+        private static readonly string[] SchoolTables =
+        {
+            "school_profile", "academic_year", "teacher", "classroom", "student", "enrollment", "enrollment_guardian", "priority_option", "subject",
+            "subject_offering", "assessment_period", "promotion_operation", "promotion_item", "year_correction",
+        };
+
         private static string Digest(SessionManager sm) => sm.Run(sm.Token, Permissions.StudentView, (c, tx, actor) =>
+        {
+            var sb = new StringBuilder();
+            foreach (var t in SchoolTables)
+                using (var cmd = c.CreateCommand())
+                {
+                    cmd.Transaction = tx;
+                    cmd.CommandText = "SELECT * FROM " + t + " ORDER BY rowid;";
+                    sb.Append('#').Append(t).Append('\n');
+                    using (var r = cmd.ExecuteReader())
+                        while (r.Read())
+                        {
+                            for (int i = 0; i < r.FieldCount; i++)
+                                sb.Append(r.IsDBNull(i) ? "\u2205" : Convert.ToString(r.GetValue(i), System.Globalization.CultureInfo.InvariantCulture)).Append('|');
+                            sb.Append('\n');
+                        }
+                }
+            return Bytes.ToHex(Bytes.Sha256(Encoding.UTF8.GetBytes(sb.ToString()))).Substring(0, 16);
+        });
+
+        /// <summary>The Phase 3A gen-digest formula (student id, name and search key), kept for the upgrade check.</summary>
+        private static string LegacyDigest(SessionManager sm) => sm.Run(sm.Token, Permissions.StudentView, (c, tx, actor) =>
         {
             var sb = new StringBuilder();
             using (var cmd = c.CreateCommand())
@@ -232,5 +277,47 @@ namespace ParvNegar.DevTool
             }
             return Bytes.ToHex(Bytes.Sha256(Encoding.UTF8.GetBytes(sb.ToString()))).Substring(0, 16);
         });
+
+        private sealed class Profile : ParvNegar.Application.ISchoolProfileSource
+        {
+            public ParvNegar.Domain.SchoolProfile Load() => new ParvNegar.Domain.SchoolProfile(new Guid("11111111-1111-4111-8111-111111111111"), "مدرسه آزمایشی", Program.Title, null);
+        }
+
+        /// <summary>Synthetic school records through the real service: years, classes, catalogs, periods, students, guardians, promotion and a correction.</summary>
+        private static string SeedSchool(SessionManager sm, string ownerPassword)
+        {
+            var svc = new ParvNegar.Application.School.SchoolService(sm, new Profile(), new SystemClock());
+            var t = sm.Token;
+            Guid Ok(ParvNegar.Application.School.SchoolResult r) { if (!r.Ok) throw new InvalidOperationException(r.Error); return r.Id; }
+            try
+            {
+                var y1 = Ok(svc.CreateYear(t, 1405)); Ok(svc.ActivateYear(t, y1));
+                var teacher = Ok(svc.AddTeacher(t, "آموزگار آزمایشی"));
+                var k1 = Ok(svc.CreateClass(t, y1, 5, "501", "پنجم الف", teacher));
+                Ok(svc.AddSubject(t, y1, 5, "درس آزمایشی", true));
+                Ok(svc.ApplyPeriodPreset(t, y1, ParvNegar.Domain.AssessmentPreset.ThreeSeasons));
+                var prio = Ok(svc.AddPriority(t, "گزینه آزمایشی"));
+                var students = new System.Collections.Generic.List<Guid>();
+                for (int i = 0; i < 5; i++)
+                    students.Add(Ok(svc.CreateStudent(t, new ParvNegar.Application.School.StudentInput { FirstName = "دانش‌آموز", FamilyName = "مدرسه " + i, NationalIdUnknown = true },
+                        new ParvNegar.Application.School.EnrollmentInput
+                        {
+                            YearId = y1, ClassId = k1, SetSensitive = true, TargetGroup = ParvNegar.Application.School.TargetGroupState.Yes, PriorityId = prio,
+                            Guardians = { new ParvNegar.Application.School.GuardianInput { Relation = ParvNegar.Application.School.GuardianRelation.Mother, Name = "مادر آزمایشی " + i } },
+                        })));
+                var y2 = Ok(svc.CreateYear(t, 1406));
+                var k2 = Ok(svc.CreateClass(t, y2, 6, "601", "ششم الف", teacher));
+                var req = svc.Search(t, new ParvNegar.Application.School.StudentQuery { YearId = y1 }).Items.Select(x => new ParvNegar.Application.School.PromotionRequestInput
+                    { SourceEnrollmentId = x.EnrollmentId.Value, Decision = ParvNegar.Domain.PromotionDecision.Promote, TargetClassId = k2 }).ToList();
+                var pr = svc.CommitPromotion(t, Guid.NewGuid(), y1, y2, req);
+                if (!pr.Ok || pr.Created != 5) return "promotion " + pr.Error;
+                Ok(svc.CloseYear(t, y1));
+                if (!sm.Reauthenticate(t, ownerPassword, SecurityIntent.YearCorrection, out var ticket).Ok) return "reauth";
+                if (sm.BeginYearCorrection(t, ticket, y1, "اصلاح آزمایشی") != YearCorrectionResult.Success) return "correction";
+                if (!sm.EndYearCorrection(t)) return "correction end";
+                return null;
+            }
+            catch (InvalidOperationException e) { return e.Message; }
+        }
     }
 }
