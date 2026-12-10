@@ -399,7 +399,9 @@ namespace ParvNegar.Application.School
             {
                 case "year.closed": return SchoolErrors.YearClosed;
                 case "year.invalid_transition": return SchoolErrors.InvalidTransition;
-                default: return code != null && code.StartsWith("grade.", StringComparison.Ordinal) ? SchoolErrors.ClassInput : SchoolErrors.ClassInput;
+                case "text.required":
+                case "text.too_long": return SchoolErrors.NameRequired;
+                default: return code != null && code.StartsWith("grade.", StringComparison.Ordinal) ? SchoolErrors.ClassInput : SchoolErrors.InvalidInput;
             }
         }
 

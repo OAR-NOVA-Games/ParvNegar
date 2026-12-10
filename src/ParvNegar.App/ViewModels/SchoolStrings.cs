@@ -233,6 +233,7 @@ namespace ParvNegar.App.ViewModels
                 case SchoolErrors.PriorityInvalid: return "گزینه اولویت معتبر یا فعال نیست.";
                 case SchoolErrors.PriorityReferenced: return "این گزینه استفاده شده و عنوان آن قابل تغییر نیست؛ می‌توانید آن را غیرفعال کنید.";
                 case SchoolErrors.NotAllowed: return NotAllowed;
+                case SchoolErrors.InvalidInput: return "اطلاعات واردشده معتبر نیست. آن را بررسی کنید.";
                 case SchoolErrors.PeriodNotEmpty: return "این سال دوره دارد؛ الگو فقط برای سال بدون دوره است.";
                 case SchoolErrors.PromotionConflicts: return "پیش‌نمایش تعارض دارد؛ هیچ تغییری ثبت نشد.";
                 case SchoolErrors.PromotionEmpty: return "هیچ دانش‌آموزی انتخاب نشده است.";

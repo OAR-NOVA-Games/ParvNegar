@@ -215,7 +215,7 @@ namespace ParvNegar.App.ViewModels
         private void CreateYear()
         {
             var digits = new string((NewYear ?? "").Trim().Select(ch => { int d = NationalId.DigitValue(ch); return d >= 0 ? (char)('0' + d) : ch; }).ToArray());
-            if (!int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var y) || y < 1300 || y > 1500) { Error(Strings.School(SchoolErrors.InvalidTransition)); return; }
+            if (!int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var y) || y < 1300 || y > 1500) { Error(Strings.School(SchoolErrors.InvalidInput)); return; }
             if (Do(() => Svc.CreateYear(T, y)) != null) { NewYear = ""; Reload(); }
         }
 

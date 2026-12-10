@@ -41,6 +41,7 @@ namespace ParvNegar.Application.School
         public const string PromotionEmpty = "promotion.empty";
         public const string PromotionOperationMismatch = "promotion.operation_mismatch";
         public const string PromotionSource = "promotion.source";
+        public const string InvalidInput = "input.invalid";
         public const string Storage = "storage";
     }
 
