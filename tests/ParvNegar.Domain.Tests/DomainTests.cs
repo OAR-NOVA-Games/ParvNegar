@@ -325,4 +325,89 @@ namespace ParvNegar.Domain.Tests
             Assert.Throws<DomainException>(() => s.TransferTo(same, _y1));
         }
     }
+
+    public class StudentRecordRulesTests
+    {
+        private static List<Guid> Ids(int n) => Enumerable.Range(0, n).Select(_ => Guid.NewGuid()).ToList();
+
+        [Fact]
+        public void Source_two_period_layout_is_kept_when_it_fits()
+        {
+            var p = Ids(2);
+            var plan = AssessmentPrintLayout.Plan(p, 11);
+            Assert.Single(plan);
+            Assert.Equal(p, plan[0].Periods);
+            Assert.Equal(11, plan[0].SubjectCount);
+            Assert.True(plan[0].RepeatsHeader);
+        }
+
+        [Theory]
+        [InlineData(1, 11)]
+        [InlineData(3, 11)]
+        [InlineData(5, 11)]
+        [InlineData(7, 40)]
+        [InlineData(0, 3)]
+        public void Every_selected_period_and_subject_is_printed_exactly_once_in_order(int periods, int subjects)
+        {
+            var p = Ids(periods);
+            var plan = AssessmentPrintLayout.Plan(p, subjects);
+            // Each period chunk covers every subject row once; the chunks together list every period once, in order.
+            var chunks = plan.GroupBy(x => string.Join(",", x.Periods)).ToList();
+            Assert.Equal(p, chunks.SelectMany(g => g.First().Periods));
+            foreach (var g in chunks)
+            {
+                var rows = g.SelectMany(x => Enumerable.Range(x.FirstSubject, x.SubjectCount)).ToList();
+                Assert.Equal(Enumerable.Range(0, subjects), rows);
+            }
+            Assert.All(plan, x => Assert.True(x.Periods.Count <= AssessmentPrintLayout.SourcePeriodsPerPage));
+            Assert.Equal(Enumerable.Range(1, plan.Count), plan.Select(x => x.Number));
+        }
+
+        [Fact]
+        public void Layout_refuses_duplicate_periods_and_bad_sizes()
+        {
+            var g = Guid.NewGuid();
+            Assert.Throws<ArgumentException>(() => AssessmentPrintLayout.Plan(new[] { g, g }, 3));
+            Assert.Throws<ArgumentOutOfRangeException>(() => AssessmentPrintLayout.Plan(Ids(2), -1));
+            Assert.Throws<ArgumentOutOfRangeException>(() => AssessmentPrintLayout.Plan(Ids(2), 3, 0));
+        }
+
+        [Fact]
+        public void Levels_are_the_four_source_labels_plus_explicit_not_applicable()
+        {
+            Assert.Equal(new[] { 1, 2, 3, 4, 9 }, Enum.GetValues(typeof(AssessmentLevel)).Cast<AssessmentLevel>().Select(v => (int)v));
+            Assert.False(StudentRecordRules.IsLevel(0));
+            Assert.False(StudentRecordRules.IsLevel(5));
+            Assert.True(StudentRecordRules.IsSeason(3));
+            Assert.False(StudentRecordRules.IsSeason(4));
+        }
+
+        [Fact]
+        public void Talent_transcription_matches_the_srs_counts_and_has_no_arabic_letters()
+        {
+            var t = TalentCatalogPreset.SourceTranscription;
+            Assert.Equal(6, t.Count);
+            Assert.Equal(new[] { 7, 7, 7, 8, 5, 5 }, t.Select(x => x.Options.Length));
+            foreach (var (category, options) in t)
+                foreach (var label in options.Concat(new[] { category }))
+                {
+                    Assert.Equal(label, PersianText.NormalizeLetters(label));
+                    Assert.DoesNotContain('ي', label);
+                    Assert.DoesNotContain('ك', label);
+                    Assert.True(label.Length <= StudentRecordRules.MaxTalentLabel);
+                }
+            Assert.Equal(t.Select(x => x.Category).Distinct().Count(), t.Count);
+        }
+
+        [Theory]
+        [InlineData(null, null)]
+        [InlineData("  \r\n \n", null)]
+        [InlineData("سطر يك\r\nسطر  دو", "سطر یک\nسطر دو")]
+        [InlineData("\n\nالف\n\n\nب\n", "الف\n\n\nب")]
+        [InlineData("نیم\u200cفاصله", "نیم\u200cفاصله")]
+        public void Multiline_text_keeps_line_breaks_and_normalizes_letters(string input, string expected)
+        {
+            Assert.Equal(expected, PersianText.NormalizeMultiline(input));
+        }
+    }
 }

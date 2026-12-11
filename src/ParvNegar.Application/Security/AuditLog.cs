@@ -52,6 +52,8 @@ namespace ParvNegar.Application.Security
         public const string EnrollmentChange = "enrollment.change";
         public const string PromotionCommit = "promotion.commit";
         public const string YearCorrection = "year.correction";
+        public const string RecordChange = "record.change";
+        public const string TalentCatalog = "talent.catalog";
     }
 
     public class AuditEvent

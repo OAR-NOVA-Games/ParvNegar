@@ -42,6 +42,14 @@ namespace ParvNegar.Application.School
         public const string PromotionOperationMismatch = "promotion.operation_mismatch";
         public const string PromotionSource = "promotion.source";
         public const string InvalidInput = "input.invalid";
+        public const string RecordStale = "record.stale";
+        public const string RecordLocked = "record.locked";
+        public const string RecordYearNotActive = "record.year_not_active";
+        public const string RecordReference = "record.reference";
+        public const string RecordTextTooLong = "record.text_too_long";
+        public const string RecordInput = "record.input";
+        public const string CatalogReferenced = "catalog.referenced";
+        public const string CatalogNotEmpty = "catalog.not_empty";
         public const string Storage = "storage";
     }
 
@@ -51,7 +59,10 @@ namespace ParvNegar.Application.School
         public string Error { get; private set; }
         /// <summary>The created or affected record; for a duplicate national ID, the existing record when the caller may see it.</summary>
         public Guid Id { get; private set; }
+        /// <summary>For a saved Phase 4 record section: its new concurrency version.</summary>
+        public int Version { get; private set; }
         public static SchoolResult Success(Guid id) => new SchoolResult { Ok = true, Id = id };
+        public static SchoolResult Saved(Guid id, int version) => new SchoolResult { Ok = true, Id = id, Version = version };
         public static SchoolResult Fail(string error, Guid id = default(Guid)) => new SchoolResult { Ok = false, Error = error, Id = id };
     }
 
@@ -291,5 +302,132 @@ namespace ParvNegar.Application.School
         public int AlreadyApplied { get; set; }
         public int WithoutTarget { get; set; }
         public PromotionPreview Preview { get; set; }
+    }
+
+    // ---------------------------------------------------------------------- Phase 4: annual student records
+
+    /// <summary>Where a record belongs and whether it can be written now (active year, current enrollment, student not deleted).</summary>
+    public sealed class RecordContext
+    {
+        public Guid EnrollmentId { get; set; }
+        public Guid StudentId { get; set; }
+        public Guid YearId { get; set; }
+        public int Grade { get; set; }
+        public AcademicYearState YearState { get; set; }
+        public bool EnrollmentRemoved { get; set; }
+        public bool StudentDeleted { get; set; }
+        public bool Writable => YearState == AcademicYearState.Active && !EnrollmentRemoved && !StudentDeleted;
+        /// <summary>Why the record is read-only (an error code), or null when it is writable.</summary>
+        public string LockReason { get; set; }
+    }
+
+    public sealed class AssessmentCell
+    {
+        public Guid OfferingId { get; set; }
+        public Guid PeriodId { get; set; }
+        public AssessmentLevel Level { get; set; }
+    }
+
+    public sealed class AssessmentSheet
+    {
+        public RecordContext Context { get; set; }
+        /// <summary>0 while the sheet has never been saved.</summary>
+        public int Version { get; set; }
+        /// <summary>Current offerings of the enrollment's year and grade, then retired versions that still hold history.</summary>
+        public List<SubjectOfferingInfo> Subjects { get; set; } = new List<SubjectOfferingInfo>();
+        /// <summary>Current periods of the year, then retired versions that still hold history.</summary>
+        public List<PeriodInfo> Periods { get; set; } = new List<PeriodInfo>();
+        public List<AssessmentCell> Cells { get; set; } = new List<AssessmentCell>();
+        public Dictionary<Guid, string> Remarks { get; set; } = new Dictionary<Guid, string>();
+        public string Behavior { get; set; }
+        public string Analysis { get; set; }
+    }
+
+    /// <summary>
+    /// The full editable state of the sheet for current offerings and periods. Cells and remarks not listed become unrecorded.
+    /// History that references retired versions is never changed by a save.
+    /// </summary>
+    public sealed class AssessmentSheetInput
+    {
+        public int ExpectedVersion { get; set; }
+        public List<AssessmentCell> Cells { get; set; } = new List<AssessmentCell>();
+        public Dictionary<Guid, string> Remarks { get; set; } = new Dictionary<Guid, string>();
+        public string Behavior { get; set; }
+        public string Analysis { get; set; }
+    }
+
+    public sealed class SeasonEntry
+    {
+        public Season Season { get; set; }
+        public bool NotApplicable { get; set; }
+        public string Text { get; set; }
+    }
+
+    public sealed class SeasonRecord
+    {
+        public RecordContext Context { get; set; }
+        public int Version { get; set; }
+        /// <summary>Only seasons that were entered or marked not applicable; a missing season is unset.</summary>
+        public List<SeasonEntry> Entries { get; set; } = new List<SeasonEntry>();
+    }
+
+    public sealed class SeasonInput
+    {
+        public int ExpectedVersion { get; set; }
+        public List<SeasonEntry> Entries { get; set; } = new List<SeasonEntry>();
+    }
+
+    public sealed class VisitRecord
+    {
+        public RecordContext Context { get; set; }
+        public int Version { get; set; }
+        /// <summary>«ثبت موارد پیگیری در طرح دیدار».</summary>
+        public string FollowUp { get; set; }
+        /// <summary>«ثبت دیدار و بازدید».</summary>
+        public string Visit { get; set; }
+    }
+
+    public sealed class VisitInput
+    {
+        public int ExpectedVersion { get; set; }
+        public string FollowUp { get; set; }
+        public string Visit { get; set; }
+    }
+
+    public sealed class TalentOptionInfo
+    {
+        public Guid Id { get; set; }
+        public Guid CategoryId { get; set; }
+        public string Label { get; set; }
+        public int Order { get; set; }
+        public bool Retired { get; set; }
+        public bool Referenced { get; set; }
+    }
+
+    public sealed class TalentCategoryInfo
+    {
+        public Guid Id { get; set; }
+        public string Label { get; set; }
+        public int Order { get; set; }
+        public bool Retired { get; set; }
+        public List<TalentOptionInfo> Options { get; set; } = new List<TalentOptionInfo>();
+    }
+
+    public sealed class TalentRecord
+    {
+        public RecordContext Context { get; set; }
+        public int Version { get; set; }
+        /// <summary>False: the form is not started. True: completed, possibly with no selection.</summary>
+        public bool Completed { get; set; }
+        public HashSet<Guid> Selected { get; set; } = new HashSet<Guid>();
+        /// <summary>Current catalog values plus retired values that this record still holds.</summary>
+        public List<TalentCategoryInfo> Catalog { get; set; } = new List<TalentCategoryInfo>();
+    }
+
+    public sealed class TalentInput
+    {
+        public int ExpectedVersion { get; set; }
+        public bool Completed { get; set; }
+        public List<Guid> Selected { get; set; } = new List<Guid>();
     }
 }

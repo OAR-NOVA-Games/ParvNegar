@@ -408,6 +408,9 @@ namespace ParvNegar.Application.School
         internal static string MapConstraint(string message)
         {
             var m = message ?? "";
+            if (m.Contains("record_locked")) return SchoolErrors.RecordLocked;
+            if (m.Contains("record_reference")) return SchoolErrors.RecordReference;
+            if (m.Contains("catalog_referenced")) return SchoolErrors.CatalogReferenced;
             if (m.Contains("year_closed_or_invalid_transition")) return SchoolErrors.InvalidTransition;
             if (m.Contains("year_closed")) return SchoolErrors.YearClosed;
             if (m.Contains("period_out_of_year_or_overlap")) return AssessmentPeriodRules.ErrorOverlap;
