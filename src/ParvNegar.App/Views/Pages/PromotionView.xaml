@@ -22,16 +22,31 @@
                 <Button Style="{StaticResource Button.Primary}" VerticalAlignment="Bottom" Margin="0,0,8,8" Content="{x:Static vm:Strings.Commit}" Command="{Binding CommitCommand}" AutomationProperties.AutomationId="CommitPromotion" />
             </WrapPanel>
             <Border Style="{StaticResource Card}" Margin="0,8,0,0" Padding="12">
-                <ItemsControl ItemsSource="{Binding Rows}" Focusable="False" AutomationProperties.AutomationId="PromotionRows">
+              <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Focusable="False">
+               <StackPanel MinWidth="820">
+                <Grid Margin="0,0,0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="56" /><ColumnDefinition Width="2*" MinWidth="160" /><ColumnDefinition Width="1.4*" MinWidth="130" /><ColumnDefinition Width="1.6*" MinWidth="150" /><ColumnDefinition Width="1.6*" MinWidth="150" /><ColumnDefinition Width="1.6*" MinWidth="140" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource Text.ColumnHeader}" Text="{x:Static vm:Strings.ColumnInclude}" />
+                    <TextBlock Grid.Column="1" Style="{StaticResource Text.ColumnHeader}" Text="{x:Static vm:Strings.ColumnStudent}" />
+                    <TextBlock Grid.Column="2" Style="{StaticResource Text.ColumnHeader}" Text="{x:Static vm:Strings.ColumnFrom}" />
+                    <TextBlock Grid.Column="3" Margin="4,0" Style="{StaticResource Text.ColumnHeader}" Text="{x:Static vm:Strings.ColumnDecision}" />
+                    <TextBlock Grid.Column="4" Margin="4,0" Style="{StaticResource Text.ColumnHeader}" Text="{x:Static vm:Strings.ColumnTarget}" />
+                    <TextBlock Grid.Column="5" Margin="8,0,0,0" Style="{StaticResource Text.ColumnHeader}" Text="{x:Static vm:Strings.ColumnOutcome}" />
+                </Grid>
+                <TextBlock Style="{StaticResource Text.Small}" Margin="0,8" TextWrapping="Wrap" Text="{x:Static vm:Strings.NoPromotionRows}"
+                           Visibility="{Binding NoRows, Converter={StaticResource BoolToVisibility}}" AutomationProperties.AutomationId="PromotionEmpty" />
+                <ItemsControl ItemsSource="{Binding Rows}" Focusable="False" IsEnabled="{Binding CanEditRows}" AutomationProperties.AutomationId="PromotionRows">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <Grid Margin="0,4">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="40" /><ColumnDefinition Width="220" /><ColumnDefinition Width="170" /><ColumnDefinition Width="220" /><ColumnDefinition Width="220" /><ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="56" /><ColumnDefinition Width="2*" MinWidth="160" /><ColumnDefinition Width="1.4*" MinWidth="130" /><ColumnDefinition Width="1.6*" MinWidth="150" /><ColumnDefinition Width="1.6*" MinWidth="150" /><ColumnDefinition Width="1.6*" MinWidth="140" />
                                 </Grid.ColumnDefinitions>
-                                <CheckBox IsChecked="{Binding Include}" VerticalAlignment="Center" AutomationProperties.Name="{x:Static vm:Strings.Include}" />
-                                <TextBlock Grid.Column="1" Style="{StaticResource Text.Base}" VerticalAlignment="Center" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Grid.Column="2" Style="{StaticResource Text.Small}" VerticalAlignment="Center" Text="{Binding From}" />
+                                <CheckBox IsChecked="{Binding Include}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}" />
+                                <TextBlock Grid.Column="1" Style="{StaticResource Text.Base}" VerticalAlignment="Center" Text="{Binding Name}" TextWrapping="Wrap" />
+                                <TextBlock Grid.Column="2" Style="{StaticResource Text.Small}" VerticalAlignment="Center" Text="{Binding From}" TextWrapping="Wrap" />
                                 <ComboBox Grid.Column="3" Margin="4,0" ItemsSource="{Binding Decisions}" SelectedItem="{Binding Decision}" DisplayMemberPath="Name" AutomationProperties.Name="{x:Static vm:Strings.Decision}" />
                                 <ComboBox Grid.Column="4" Margin="4,0" ItemsSource="{Binding Targets}" SelectedItem="{Binding TargetClass}" DisplayMemberPath="Text" AutomationProperties.Name="{x:Static vm:Strings.TargetClass}" />
                                 <TextBlock Grid.Column="5" Style="{StaticResource Text.Small}" VerticalAlignment="Center" Margin="8,0,0,0" Text="{Binding Outcome}" TextWrapping="Wrap" />
@@ -39,6 +54,8 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+               </StackPanel>
+              </ScrollViewer>
             </Border>
         </StackPanel>
     </ScrollViewer>

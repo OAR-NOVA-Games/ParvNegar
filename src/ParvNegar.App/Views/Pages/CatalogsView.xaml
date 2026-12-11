@@ -84,6 +84,41 @@
                         <Button Style="{StaticResource Button.Primary}" HorizontalAlignment="Left" Margin="0,8,0,0" Content="{x:Static vm:Strings.AddPriority}" Command="{Binding AddPriorityCommand}" AutomationProperties.AutomationId="AddPriority" />
                     </StackPanel>
                 </Border>
+
+                <!-- Talent catalog (Owner, Phase 4) -->
+                <Border Style="{StaticResource Card}" MinWidth="320" MaxWidth="660" Margin="0,0,16,16" VerticalAlignment="Top" Visibility="{Binding CanTalentCatalog, Converter={StaticResource BoolToVisibility}}"
+                        AutomationProperties.AutomationId="TalentCatalog">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Text.Section}" Margin="0" Text="{x:Static vm:Strings.TalentCatalog}" />
+                        <TextBlock Style="{StaticResource Text.Small}" TextWrapping="Wrap" Text="{x:Static vm:Strings.TalentCatalogIntro}" />
+                        <Button Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0" Content="{x:Static vm:Strings.TalentPreset}" Command="{Binding TalentPresetCommand}" AutomationProperties.AutomationId="TalentPreset" />
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="12" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.ColumnHeader}" Text="{x:Static vm:Strings.TalentCategory}" />
+                                <ListBox ItemsSource="{Binding TalentCategoryList}" SelectedItem="{Binding SelectedTalentCategory}" DisplayMemberPath="Text" MinHeight="120" MaxHeight="260"
+                                         AutomationProperties.Name="{x:Static vm:Strings.TalentCategory}" AutomationProperties.AutomationId="TalentCategoryList" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Style="{StaticResource Text.ColumnHeader}" Text="{x:Static vm:Strings.TalentOption}" />
+                                <ListBox ItemsSource="{Binding TalentOptionList}" SelectedItem="{Binding SelectedTalentOption}" DisplayMemberPath="Text" MinHeight="120" MaxHeight="260"
+                                         AutomationProperties.Name="{x:Static vm:Strings.TalentOption}" AutomationProperties.AutomationId="TalentOptionList" />
+                            </StackPanel>
+                        </Grid>
+                        <WrapPanel Margin="0,8,0,0">
+                            <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.MoveUp}" Command="{Binding TalentUpCommand}" />
+                            <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.MoveDown}" Command="{Binding TalentDownCommand}" />
+                            <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.Retire}" Command="{Binding RetireTalentCommand}" AutomationProperties.AutomationId="RetireTalent" />
+                        </WrapPanel>
+                        <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.TalentLabelText}" Target="{Binding ElementName=TalentBox}" />
+                        <TextBox x:Name="TalentBox" Text="{Binding TalentLabel, UpdateSourceTrigger=PropertyChanged}" MaxLength="120" AutomationProperties.Name="{x:Static vm:Strings.TalentLabelText}" AutomationProperties.AutomationId="TalentLabel" />
+                        <WrapPanel Margin="0,8,0,0">
+                            <Button Style="{StaticResource Button.Primary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.AddCategory}" Command="{Binding AddTalentCategoryCommand}" AutomationProperties.AutomationId="AddTalentCategory" />
+                            <Button Style="{StaticResource Button.Primary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.AddOption}" Command="{Binding AddTalentOptionCommand}" AutomationProperties.AutomationId="AddTalentOption" />
+                            <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.RenameSelected}" Command="{Binding RenameTalentCommand}" AutomationProperties.AutomationId="RenameTalent" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
             </WrapPanel>
         </StackPanel>
     </ScrollViewer>

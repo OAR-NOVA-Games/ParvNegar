@@ -285,6 +285,18 @@ namespace ParvNegar.App.ViewModels
         public override string ToString() => Info.Label;
     }
 
+    public sealed class TalentCategoryRow
+    {
+        public TalentCategoryInfo Info { get; set; }
+        public string Text => Info.Label + (Info.Retired ? " · " + Strings.Retired : "");
+    }
+
+    public sealed class TalentOptionRow
+    {
+        public TalentOptionInfo Info { get; set; }
+        public string Text => Info.Label + (Info.Retired ? " · " + Strings.Retired : "");
+    }
+
     public sealed class CatalogsViewModel : SchoolPageBase
     {
         private YearItem _year;
@@ -318,12 +330,67 @@ namespace ParvNegar.App.ViewModels
             Fill(Years, Load(() => Svc.ListYears(T), new YearInfo[0]).Select(y => new YearItem { Info = y }));
             Year = Years.FirstOrDefault(y => y.Info.State == AcademicYearState.Active) ?? Years.FirstOrDefault();
             if (CanPriorities) LoadPriorities();
+            CanTalentCatalog = Can(Permissions.TalentCatalog);
+            TalentPresetCommand = new RelayCommand(() => { if (Do(() => Svc.ApplyTalentPreset(T)) != null) LoadTalentCatalog(); }, () => CanTalentCatalog);
+            AddTalentCategoryCommand = new RelayCommand(() => { if (Do(() => Svc.AddTalentCategory(T, TalentLabel)) != null) { TalentLabel = ""; LoadTalentCatalog(); } }, () => CanTalentCatalog);
+            AddTalentOptionCommand = new RelayCommand(() => { if (SelectedTalentCategory != null && Do(() => Svc.AddTalentOption(T, SelectedTalentCategory.Info.Id, TalentLabel)) != null) { TalentLabel = ""; LoadTalentCatalog(); } }, () => CanTalentCatalog);
+            RenameTalentCommand = new RelayCommand(RenameTalent, () => CanTalentCatalog);
+            RetireTalentCommand = new RelayCommand(RetireTalent, () => CanTalentCatalog);
+            TalentUpCommand = new RelayCommand(() => MoveTalent(-1), () => CanTalentCatalog);
+            TalentDownCommand = new RelayCommand(() => MoveTalent(+1), () => CanTalentCatalog);
+            if (CanTalentCatalog) LoadTalentCatalog();
         }
 
         public override string Title => Strings.CatalogsTitle;
         public bool CanManage { get; }
         public bool CanPeriods { get; }
         public bool CanPriorities { get; }
+
+        // Talent catalog (Phase 4, Owner). An action applies to the selected option, or to the selected category when no option is selected.
+        private TalentCategoryRow _talentCategory;
+        private TalentOptionRow _talentOption;
+        private string _talentLabel = "";
+        public bool CanTalentCatalog { get; }
+        public ObservableCollection<TalentCategoryRow> TalentCategoryList { get; } = new ObservableCollection<TalentCategoryRow>();
+        public ObservableCollection<TalentOptionRow> TalentOptionList { get; } = new ObservableCollection<TalentOptionRow>();
+        public TalentCategoryRow SelectedTalentCategory { get => _talentCategory; set { if (SetProperty(ref _talentCategory, value)) { Fill(TalentOptionList, value?.Info.Options.Select(o => new TalentOptionRow { Info = o }) ?? Enumerable.Empty<TalentOptionRow>()); SelectedTalentOption = null; } } }
+        public TalentOptionRow SelectedTalentOption { get => _talentOption; set => SetProperty(ref _talentOption, value); }
+        public string TalentLabel { get => _talentLabel; set => SetProperty(ref _talentLabel, value); }
+        public ICommand TalentPresetCommand { get; }
+        public ICommand AddTalentCategoryCommand { get; }
+        public ICommand AddTalentOptionCommand { get; }
+        public ICommand RenameTalentCommand { get; }
+        public ICommand RetireTalentCommand { get; }
+        public ICommand TalentUpCommand { get; }
+        public ICommand TalentDownCommand { get; }
+
+        private void LoadTalentCatalog()
+        {
+            var keepCategory = SelectedTalentCategory?.Info.Id;
+            var keepOption = SelectedTalentOption?.Info.Id;
+            Fill(TalentCategoryList, Load(() => Svc.ListTalentCatalog(T, includeRetired: true), new TalentCategoryInfo[0]).Select(k => new TalentCategoryRow { Info = k }));
+            _talentCategory = null;
+            SelectedTalentCategory = TalentCategoryList.FirstOrDefault(k => k.Info.Id == keepCategory) ?? TalentCategoryList.FirstOrDefault();
+            SelectedTalentOption = TalentOptionList.FirstOrDefault(o => o.Info.Id == keepOption);
+        }
+
+        private void RenameTalent()
+        {
+            if (SelectedTalentOption != null) { if (Do(() => Svc.RenameTalentOption(T, SelectedTalentOption.Info.Id, TalentLabel)) != null) { TalentLabel = ""; LoadTalentCatalog(); } }
+            else if (SelectedTalentCategory != null && Do(() => Svc.RenameTalentCategory(T, SelectedTalentCategory.Info.Id, TalentLabel)) != null) { TalentLabel = ""; LoadTalentCatalog(); }
+        }
+
+        private void RetireTalent()
+        {
+            if (SelectedTalentOption != null) { if (Do(() => Svc.RetireTalentOption(T, SelectedTalentOption.Info.Id)) != null) LoadTalentCatalog(); }
+            else if (SelectedTalentCategory != null && Do(() => Svc.RetireTalentCategory(T, SelectedTalentCategory.Info.Id)) != null) LoadTalentCatalog();
+        }
+
+        private void MoveTalent(int delta)
+        {
+            if (SelectedTalentOption != null) { if (Do(() => Svc.MoveTalentOption(T, SelectedTalentOption.Info.Id, Math.Max(1, SelectedTalentOption.Info.Order + delta))) != null) LoadTalentCatalog(); }
+            else if (SelectedTalentCategory != null && Do(() => Svc.MoveTalentCategory(T, SelectedTalentCategory.Info.Id, Math.Max(1, SelectedTalentCategory.Info.Order + delta))) != null) LoadTalentCatalog();
+        }
         public IReadOnlyList<int> Grades => GradeChoices;
         public ObservableCollection<YearItem> Years { get; } = new ObservableCollection<YearItem>();
         public ObservableCollection<SubjectItem> Subjects { get; } = new ObservableCollection<SubjectItem>();
@@ -417,7 +484,7 @@ namespace ParvNegar.App.ViewModels
             if (Do(() => Svc.ApplyPeriodPreset(T, Year.Info.Id, p)) != null) LoadPeriods();
         }
 
-        public override void Clear() { Years.Clear(); Subjects.Clear(); PeriodList.Clear(); PriorityList.Clear(); base.Clear(); }
+        public override void Clear() { Years.Clear(); Subjects.Clear(); PeriodList.Clear(); PriorityList.Clear(); TalentOptionList.Clear(); TalentCategoryList.Clear(); base.Clear(); }
     }
 
     // ---------------------------------------------------------------- students
@@ -449,8 +516,13 @@ namespace ParvNegar.App.ViewModels
         private Choice<GuardianRelation?> _followUp;
         private readonly ArmedAction _armed = new ArmedAction();
 
-        public StudentsViewModel(Shell shell) : base(shell)
+        private readonly WorkspacePageViewModel _workspace;
+
+        public StudentsViewModel(Shell shell, WorkspacePageViewModel workspace = null, StudentListState state = null) : base(shell)
         {
+            _workspace = workspace;
+            CanOpenRecord = workspace != null && (Can(Permissions.AssessmentView) || Can(Permissions.SeasonView) || Can(Permissions.VisitView) || Can(Permissions.TalentView));
+            OpenRecordCommand = new RelayCommand(OpenRecord, () => CanOpenRecord);
             CanCreate = Can(Permissions.StudentCreate);
             CanEdit = Can(Permissions.StudentEdit);
             CanDelete = Can(Permissions.StudentDeleteRestore);
@@ -472,8 +544,29 @@ namespace ParvNegar.App.ViewModels
             if (CanSeeSensitive || CanEditSensitive)
                 Fill(PriorityChoices, new[] { new PriorityItem { Info = new PriorityInfo { Id = Guid.Empty, Label = Strings.NotSpecified } } }
                     .Concat(Load(() => Svc.ListPriorities(T, includeRetired: true), new PriorityInfo[0]).Select(p => new PriorityItem { Info = p })));
+            if (state != null)
+            {
+                _filterYear = Years.FirstOrDefault(y => y.Info.Id == state.YearId) ?? _filterYear;
+                _text = state.SearchText ?? "";
+            }
             NewStudent();
             Reload();
+            if (state?.StudentId != null)
+            {
+                var back = Rows.FirstOrDefault(r => r.Item.StudentId == state.StudentId);
+                if (back != null) Selected = back;
+            }
+        }
+
+        public bool CanOpenRecord { get; }
+        public ICommand OpenRecordCommand { get; }
+        public bool NoRows => Rows.Count == 0;
+
+        /// <summary>The record belongs to one enrollment: the selected student's enrollment in the filtered year.</summary>
+        private void OpenRecord()
+        {
+            if (_detail == null || _enrollment == null) { Error(Strings.OpenRecordNeedsEnrollment); return; }
+            _workspace.ShowStudentRecord(_detail.Id, _enrollment.Id, new StudentListState { YearId = FilterYear?.Info.Id, SearchText = SearchText, StudentId = _detail.Id });
         }
 
         public override string Title => Strings.StudentsTitle;
@@ -543,7 +636,7 @@ namespace ParvNegar.App.ViewModels
                 : Load(() => Svc.Search(T, new StudentQuery { Text = SearchText, YearId = FilterYear?.Info.Id, Grade = _filterGrade, IncludeSensitive = CanSeeSensitive, Page = _page, PageSize = SchoolService.MaxPageSize }), null);
             Fill(Rows, page?.Items.Select(i => new StudentRow { Item = i }) ?? Enumerable.Empty<StudentRow>());
             _total = page?.Total ?? 0;
-            OnPropertyChanged(nameof(PageText));
+            OnPropertyChanged(nameof(PageText)); OnPropertyChanged(nameof(NoRows));
         }
 
         private void LoadClassChoices()
@@ -722,14 +815,15 @@ namespace ParvNegar.App.ViewModels
         private YearItem _source, _target;
         private Guid _operationId = Guid.Empty;
         private string _previewKey;
+        private bool _committed;
         private readonly ArmedAction _armed = new ArmedAction();
         private static readonly PromotionDecision[] AllDecisions = { PromotionDecision.Promote, PromotionDecision.Repeat, PromotionDecision.Complete, PromotionDecision.Withdraw, PromotionDecision.TransferOut };
 
         public PromotionViewModel(Shell shell) : base(shell)
         {
             LoadCommand = new RelayCommand(LoadRows);
-            PreviewCommand = new RelayCommand(Preview);
-            CommitCommand = new RelayCommand(Commit);
+            PreviewCommand = new RelayCommand(Preview, () => !_committed && Rows.Count > 0);
+            CommitCommand = new RelayCommand(Commit, () => !_committed && _operationId != Guid.Empty);
             Fill(Years, Load(() => Svc.ListYears(T), new YearInfo[0]).Select(y => new YearItem { Info = y }));
             _source = Years.FirstOrDefault(y => y.Info.State == AcademicYearState.Active) ?? Years.FirstOrDefault();
             _target = Years.Where(y => _source != null && y.Info.StartSolarYear == _source.Info.StartSolarYear + 1).FirstOrDefault();
@@ -741,10 +835,21 @@ namespace ParvNegar.App.ViewModels
         public YearItem SourceYear { get => _source; set { if (SetProperty(ref _source, value)) Reset(); } }
         public YearItem TargetYear { get => _target; set { if (SetProperty(ref _target, value)) Reset(); } }
         public ICommand LoadCommand { get; }
-        public ICommand PreviewCommand { get; }
-        public ICommand CommitCommand { get; }
+        public RelayCommand PreviewCommand { get; }
+        public RelayCommand CommitCommand { get; }
+        /// <summary>After a commit the page shows only the result: no pending preview, no second submit, until the list is loaded again.</summary>
+        public bool IsCommitted => _committed;
+        public bool NoRows => Rows.Count == 0;
+        public bool CanEditRows => !_committed;
 
-        private void Reset() { Rows.Clear(); _operationId = Guid.Empty; _previewKey = null; _armed.Reset(); }
+        private void Reset() { Rows.Clear(); _operationId = Guid.Empty; _previewKey = null; _armed.Reset(); SetCommitted(false); }
+
+        private void SetCommitted(bool value)
+        {
+            _committed = value;
+            OnPropertyChanged(nameof(IsCommitted)); OnPropertyChanged(nameof(NoRows)); OnPropertyChanged(nameof(CanEditRows));
+            PreviewCommand.NotifyCanExecuteChanged(); CommitCommand.NotifyCanExecuteChanged();
+        }
 
         private void LoadRows()
         {
@@ -767,6 +872,7 @@ namespace ParvNegar.App.ViewModels
                 if ((page + 1) * p.PageSize >= p.Total) break;
             }
             Message = null;
+            SetCommitted(false);
         }
 
         private List<PromotionRequestInput> Requests() => Rows.Where(r => r.Include).Select(r => new PromotionRequestInput
@@ -794,6 +900,7 @@ namespace ParvNegar.App.ViewModels
             }
             var key = Key(req);
             if (key != _previewKey) { _previewKey = key; _operationId = Guid.NewGuid(); } // same list keeps its idempotency id
+            CommitCommand.NotifyCanExecuteChanged();
             if (p.HasConflicts) Error(Strings.School(SchoolErrors.PromotionConflicts)); else Success(Strings.Preview);
         }
 
@@ -806,7 +913,10 @@ namespace ParvNegar.App.ViewModels
             {
                 var r = Svc.CommitPromotion(T, _operationId, SourceYear.Info.Id, TargetYear.Info.Id, req);
                 if (!r.Ok) { Error(Strings.School(r.Error)); return; }
-                Success(r.AlreadyCommitted ? Strings.PromotionAlreadyDone : Strings.PromotionDone + r.Created.ToString(CultureInfo.InvariantCulture));
+                foreach (var row in Rows) row.Outcome = row.Include ? Strings.Committed : "";
+                _operationId = Guid.Empty; _previewKey = null; _armed.Reset();
+                SetCommitted(true);
+                Success((r.AlreadyCommitted ? Strings.PromotionAlreadyDone : Strings.PromotionDone + r.Created.ToString(CultureInfo.InvariantCulture)) + " " + Strings.PromotionCommittedState);
             }
             catch (Exception ex) when (ex is UnauthorizedOperationException || ex is SessionExpiredException) { Error(Strings.NotAllowed); }
         }

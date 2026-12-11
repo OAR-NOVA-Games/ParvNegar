@@ -50,4 +50,13 @@
     <SolidColorBrush x:Key="Brush.FooterText" Color="#E3E9F2" />
     <SolidColorBrush x:Key="Brush.FooterAccent" Color="#E2BC74" />
     <SolidColorBrush x:Key="Brush.Code" Color="#0F1A2D" />
+    <!-- Shared control states (Phase 4 design-system pass). -->
+    <SolidColorBrush x:Key="Brush.Hover" Color="#24375A" />
+    <SolidColorBrush x:Key="Brush.Selection" Color="#1E4A55" />
+    <SolidColorBrush x:Key="Brush.SelectionText" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="Brush.SelectionBorder" Color="#5FE0DC" />
+    <SolidColorBrush x:Key="Brush.DisabledBackground" Color="#152035" />
+    <SolidColorBrush x:Key="Brush.ScrollTrack" Color="#111D31" />
+    <SolidColorBrush x:Key="Brush.ScrollThumb" Color="#4A5D80" />
+    <SolidColorBrush x:Key="Brush.ScrollThumbHover" Color="#7186AB" />
 </ResourceDictionary>

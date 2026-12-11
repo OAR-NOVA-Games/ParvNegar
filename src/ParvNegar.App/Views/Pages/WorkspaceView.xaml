@@ -10,9 +10,9 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
         <!-- Navigation: wraps on narrow work areas. Owner-only entries are hidden for delegates AND refused by the services. -->
-        <Border Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1" Padding="16,8">
+        <Border Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1" Padding="12,6">
             <WrapPanel Orientation="Horizontal">
-                <WrapPanel x:Name="Nav" Orientation="Horizontal" KeyboardNavigation.TabNavigation="Continue" Margin="0,0,16,0">
+                <WrapPanel x:Name="Nav" Orientation="Horizontal" KeyboardNavigation.TabNavigation="Continue" Margin="0,0,8,0">
                     <Button Style="{StaticResource Button.Nav}" Content="{x:Static vm:Strings.NavHome}" Command="{Binding HomeCommand}" AutomationProperties.AutomationId="NavHome" />
                     <Button Style="{StaticResource Button.Nav}" Content="{x:Static vm:Strings.NavStudents}" Command="{Binding StudentsCommand}"
                             Visibility="{Binding ShowStudents, Converter={StaticResource BoolToVisibility}}" AutomationProperties.AutomationId="NavStudents" />

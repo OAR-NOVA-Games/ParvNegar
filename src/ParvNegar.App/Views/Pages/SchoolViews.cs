@@ -19,4 +19,5 @@ namespace ParvNegar.App.Views.Pages
     public partial class CatalogsView : UserControl { public CatalogsView() { InitializeComponent(); } }
     public partial class StudentsView : UserControl { public StudentsView() { InitializeComponent(); } }
     public partial class PromotionView : UserControl { public PromotionView() { InitializeComponent(); } }
+    public partial class StudentRecordView : UserControl { public StudentRecordView() { InitializeComponent(); } }
 }
