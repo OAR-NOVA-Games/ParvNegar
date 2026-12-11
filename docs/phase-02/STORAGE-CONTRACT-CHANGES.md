@@ -92,3 +92,7 @@ Phase 2 builds refuse schema 3 and marker V2 (tested with real Phase 2 binaries)
 ## 8. Phase 3B (2026-12-10): database schema 4
 
 Migration `0004_school_management.sql` adds the school catalogs, annual enrollment values, guardians, the promotion journal and the year-correction table. Backup layout V2 and PNBK v1 are unchanged; archives record schema 4. Phase 3A and Phase 2 builds refuse schema 4. Details: `docs/phase-03b/STORAGE-FORMAT.md`.
+
+## 9. Phase 04 (2026-12-11): database schema 5
+
+Migration `0005_student_records.sql` adds assessment, seasonal status, visit and talent records tied to annual enrollments. Backup layout V2 and PNBK v1 are unchanged. New archives record schema 5. See the [Phase 04 storage and source contract](../phase-04/SOURCE-MODEL-MAP.md).
