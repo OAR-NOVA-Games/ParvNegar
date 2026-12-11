@@ -332,7 +332,7 @@ namespace ParvNegar.App.ViewModels
             ShowPromotion = Shell.School != null && Has(ParvNegar.Application.Security.Permissions.YearPromote);
             SchoolCommand = new RelayCommand(() => Section = new SchoolYearsViewModel(Shell), () => ShowSchool);
             CatalogsCommand = new RelayCommand(() => Section = new CatalogsViewModel(Shell), () => ShowSchool);
-            StudentsCommand = new RelayCommand(() => Section = new StudentsViewModel(Shell), () => ShowStudents);
+            StudentsCommand = new RelayCommand(() => Section = new StudentsViewModel(Shell, this), () => ShowStudents);
             PromotionCommand = new RelayCommand(() => Section = new PromotionViewModel(Shell), () => ShowPromotion);
             LockCommand = new RelayCommand(() => Sm.Lock(LockReason.Explicit));
             LogoutCommand = new RelayCommand(() => Sm.Lock(LockReason.Logout));
@@ -359,6 +359,12 @@ namespace ParvNegar.App.ViewModels
         public ICommand PromotionCommand { get; }
         public ICommand LockCommand { get; }
         public ICommand LogoutCommand { get; }
+
+        /// <summary>Opens one enrollment's record page (Phase 4); the list state comes back on "back".</summary>
+        public void ShowStudentRecord(Guid studentId, Guid enrollmentId, StudentListState back) =>
+            Section = new StudentRecordViewModel(Shell, this, studentId, enrollmentId, back);
+
+        public void ShowStudentList(StudentListState state) => Section = new StudentsViewModel(Shell, this, state);
 
         public override void Clear() { _section?.Clear(); Permissions.Clear(); base.Clear(); }
     }

@@ -40,6 +40,20 @@ namespace ParvNegar.Application.Security
         }
 
         /// <summary>
+        /// Like <see cref="Run{T}"/>, authorized only when the account holds every one of <paramref name="permissions"/>. Used where
+        /// an edit permission must not imply the matching view permission (Phase 4 records).
+        /// </summary>
+        public T RunAll<T>(SessionToken token, string[] permissions, Func<SqliteConnection, SqliteTransaction, Guid, T> work)
+        {
+            if (permissions == null || permissions.Length == 0) throw new ArgumentException("At least one permission is required.", nameof(permissions));
+            lock (_gate)
+            {
+                for (int i = 1; i < permissions.Length; i++) Demand(token, permissions[i]);
+                return Run(token, permissions[0], work);
+            }
+        }
+
+        /// <summary>
         /// Opens a scoped correction of a closed academic year: Owner only, fresh re-authentication (ticket with intent
         /// <see cref="SecurityIntent.YearCorrection"/>), a reason, at most <see cref="CorrectionWindow"/>. The year stays closed.
         /// The correction ends on <see cref="EndYearCorrection"/>, on expiry, on lock or logout, and at the next sign-in after a restart.

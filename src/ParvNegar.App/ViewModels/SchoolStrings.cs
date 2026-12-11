@@ -243,7 +243,7 @@ namespace ParvNegar.App.ViewModels
                 case AssessmentPeriodRules.ErrorRange: return "تاریخ شروع باید پیش از تاریخ پایان باشد.";
                 case AssessmentPeriodRules.ErrorOutsideYear: return "تاریخ‌ها باید داخل سال تحصیلی باشند.";
                 case AssessmentPeriodRules.ErrorOverlap: return "این دوره با دوره دیگری هم‌پوشانی دارد.";
-                default: return "انجام نشد. اطلاعات را بررسی کنید.";
+                default: return RecordError(code) ?? "انجام نشد. اطلاعات را بررسی کنید.";
             }
         }
     }

@@ -52,6 +52,27 @@ namespace ParvNegar.Domain
             return sb.ToString().TrimEnd();
         }
 
+        /// <summary>
+        /// Like <see cref="NormalizeLetters"/> for multi-line text (profile and assessment text sections): each line is normalized,
+        /// line breaks are kept as LF, and empty leading or trailing lines are removed. Returns null for null or blank text.
+        /// </summary>
+        public static string NormalizeMultiline(string text)
+        {
+            if (text == null) return null;
+            var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            var sb = new StringBuilder(text.Length);
+            int pendingBreaks = 0;
+            foreach (var line in lines)
+            {
+                var n = NormalizeLetters(line);
+                if (n.Length == 0) { if (sb.Length > 0) pendingBreaks++; continue; }
+                if (sb.Length > 0) sb.Append('\n', pendingBreaks + 1);
+                pendingBreaks = 0;
+                sb.Append(n);
+            }
+            return sb.Length == 0 ? null : sb.ToString();
+        }
+
         /// <summary>ASCII digits to Persian digits for display (e.g., academic-year labels).</summary>
         public static string ToPersianDigits(string text)
         {

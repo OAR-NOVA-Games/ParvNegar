@@ -87,7 +87,7 @@ namespace ParvNegar.Storage.Tests
             using (var d = new TempDir("mig34"))
             {
                 var all = MigrationRunner.Embedded();
-                Assert.Equal(4, all.Count);
+                Assert.Equal(5, all.Count);
                 Fixtures.Ids ids;
                 string before;
                 using (var c = EncryptedDatabase.Create(d.File("a.db"), key))
@@ -101,9 +101,9 @@ namespace ParvNegar.Storage.Tests
                 SqliteConnection.ClearAllPools();
                 using (var c = EncryptedDatabase.Open(d.File("a.db"), key))
                 {
-                    Assert.Equal(1, MigrationRunner.Migrate(c, all));
-                    Assert.Equal(4, MigrationRunner.CurrentVersion(c));
-                    Assert.Equal(4, MigrationRunner.VerifyApplied(c, all));
+                    Assert.Equal(2, MigrationRunner.Migrate(c, all)); // schema 4 and schema 5
+                    Assert.Equal(5, MigrationRunner.CurrentVersion(c));
+                    Assert.Equal(5, MigrationRunner.VerifyApplied(c, all));
                     Assert.Equal(before, EncryptedDatabase.Scalar(c, "SELECT group_concat(id || full_name || national_id || is_target_group) FROM student;"));
                     Assert.Equal("دانش‌آموز نمونه یک", EncryptedDatabase.Scalar(c, "SELECT first_name FROM student;"));
                     Assert.Equal(ids.School.ToString(), EncryptedDatabase.Scalar(c, "SELECT school_id FROM student;"));
@@ -134,7 +134,75 @@ namespace ParvNegar.Storage.Tests
                 Assert.Equal(3, MigrationRunner.CurrentVersion(c));
                 Assert.Equal(schema, EncryptedDatabase.Scalar(c, "SELECT group_concat(name || sql) FROM (SELECT name, sql FROM sqlite_master ORDER BY name);"));
                 Assert.Equal("0", EncryptedDatabase.Scalar(c, "SELECT count(*) FROM pragma_table_info('student') WHERE name='first_name';"));
-                // The real migration still applies afterwards.
+                // The real migrations still apply afterwards.
+                Assert.Equal(2, MigrationRunner.Migrate(c, all));
+            }
+        }
+
+        [Fact]
+        public void Phase_3B_schema_4_database_with_school_data_upgrades_to_schema_5_and_keeps_every_row()
+        {
+            var key = CryptoRandom.Bytes(32);
+            using (var d = new TempDir("mig45"))
+            {
+                var all = MigrationRunner.Embedded();
+                string before;
+                using (var c = EncryptedDatabase.Create(d.File("a.db"), key))
+                {
+                    Assert.Equal(4, MigrationRunner.Migrate(c, all.Take(4).ToList())); // a Phase 3B installation
+                    Fixtures.SeedMinimal(c, out var ids);
+                    EncryptedDatabase.Exec(c, "INSERT INTO teacher(id, school_id, name, created_utc, updated_utc) VALUES ('t1','" + ids.School + "','آموزگار','2026-01-01','2026-01-01');");
+                    EncryptedDatabase.Exec(c, "INSERT INTO enrollment_guardian(enrollment_id, relation, name) SELECT id, 2, 'مادر' FROM enrollment;");
+                    before = Dump(c);
+                    EncryptedDatabase.Checkpoint(c);
+                }
+                SqliteConnection.ClearAllPools();
+                using (var c = EncryptedDatabase.Open(d.File("a.db"), key))
+                {
+                    Assert.Equal(1, MigrationRunner.Migrate(c, all));
+                    Assert.Equal(5, MigrationRunner.CurrentVersion(c));
+                    Assert.Equal(before, Dump(c));
+                    foreach (var t in new[] { "talent_category", "talent_option", "record_section", "assessment_entry", "assessment_remark", "assessment_summary", "season_status", "visit_record", "talent_form", "talent_selection" })
+                        Assert.Equal("0", EncryptedDatabase.Scalar(c, "SELECT count(*) FROM " + t + ";")); // nothing is seeded, nothing inferred
+                    Assert.Equal("ok", EncryptedDatabase.Scalar(c, "PRAGMA integrity_check;"));
+                    Assert.Equal("0", EncryptedDatabase.Scalar(c, "SELECT count(*) FROM pragma_foreign_key_check;"));
+                }
+                SqliteConnection.ClearAllPools();
+            }
+        }
+
+        /// <summary>Every row of every schema 4 table (schema_migrations excluded).</summary>
+        private static string Dump(SqliteConnection c)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var t in new[] { "school_profile", "academic_year", "classroom", "teacher", "student", "enrollment", "enrollment_guardian", "priority_option", "subject",
+                                      "subject_offering", "assessment_period", "promotion_operation", "promotion_item", "year_correction", "account", "audit_event" })
+            {
+                sb.Append(t).Append(':');
+                using (var cmd = new SqliteCommand("SELECT * FROM " + t + " ORDER BY rowid;", c))
+                using (var r = cmd.ExecuteReader())
+                    while (r.Read())
+                        for (int i = 0; i < r.FieldCount; i++) sb.Append(r.IsDBNull(i) ? "∅" : System.Convert.ToString(r.GetValue(i), System.Globalization.CultureInfo.InvariantCulture)).Append('|');
+                sb.Append('\n');
+            }
+            return sb.ToString();
+        }
+
+        [Fact]
+        public void Failed_schema_5_migration_leaves_the_schema_4_database_unchanged()
+        {
+            using (var d = new TempDir("mig5f"))
+            using (var c = EncryptedDatabase.Create(d.File("a.db"), CryptoRandom.Bytes(32)))
+            {
+                var all = MigrationRunner.Embedded().ToList();
+                MigrationRunner.Migrate(c, all.Take(4).ToList());
+                Fixtures.SeedMinimal(c, out _);
+                var schema = EncryptedDatabase.Scalar(c, "SELECT group_concat(name || sql) FROM (SELECT name, sql FROM sqlite_master ORDER BY name);");
+                var broken = new List<Migration>(all.Take(4)) { new Migration(5, all[4].Name, all[4].Sql + "\nINSERT INTO no_such_table VALUES (1);\n") };
+                Assert.Contains("rolled back", Assert.Throws<MigrationException>(() => MigrationRunner.Migrate(c, broken)).Message);
+                Assert.Equal(4, MigrationRunner.CurrentVersion(c));
+                Assert.Equal(schema, EncryptedDatabase.Scalar(c, "SELECT group_concat(name || sql) FROM (SELECT name, sql FROM sqlite_master ORDER BY name);"));
+                Assert.Equal("0", EncryptedDatabase.Scalar(c, "SELECT count(*) FROM sqlite_master WHERE name='record_section';"));
                 Assert.Equal(1, MigrationRunner.Migrate(c, all));
             }
         }
@@ -153,9 +221,11 @@ namespace ParvNegar.Storage.Tests
                 Assert.Equal(3, MigrationRunner.VerifyApplied(c, all));
                 Assert.Equal(3, MigrationRunner.CurrentVersion(c));
                 MigrationRunner.Migrate(c, all);
-                // A Phase 3A binary (three migrations) refuses the schema 4 database.
+                // Phase 3A (three migrations) and Phase 3B (four) binaries refuse the schema 5 database before writing.
                 Assert.Contains("newer", Assert.Throws<MigrationException>(() => MigrationRunner.VerifyApplied(c, all.Take(3).ToList())).Message);
                 Assert.Contains("newer", Assert.Throws<MigrationException>(() => MigrationRunner.Migrate(c, all.Take(3).ToList())).Message);
+                Assert.Contains("newer", Assert.Throws<MigrationException>(() => MigrationRunner.VerifyApplied(c, all.Take(4).ToList())).Message);
+                Assert.Contains("newer", Assert.Throws<MigrationException>(() => MigrationRunner.Migrate(c, all.Take(4).ToList())).Message);
                 var changed = all.ToList();
                 changed[3] = new Migration(4, all[3].Name, all[3].Sql + "\n-- edited\n");
                 Assert.Contains("Checksum mismatch", Assert.Throws<MigrationException>(() => MigrationRunner.VerifyApplied(c, changed)).Message);

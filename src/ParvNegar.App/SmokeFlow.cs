@@ -168,6 +168,83 @@ namespace ParvNegar.App
                     if (st.Rows.Count != 2) throw new InvalidOperationException("students: " + st.Rows.Count);
                     st.Selected = st.Rows.First();
                 });
+                // Phase 4: talent catalog (Owner preset), then one enrollment's record, section by section.
+                Step("13d1-talent-catalog", () =>
+                {
+                    Ws().CatalogsCommand.Execute(null);
+                    var k = (CatalogsViewModel)Ws().Section;
+                    k.TalentPresetCommand.Execute(null);
+                    if (k.TalentCategoryList.Count != 6) throw new InvalidOperationException("talent categories: " + k.TalentCategoryList.Count);
+                });
+                StudentRecordViewModel Rec() => (StudentRecordViewModel)Ws().Section;
+                Step("13d2-record-assessment", () =>
+                {
+                    Ws().StudentsCommand.Execute(null);
+                    var st = (StudentsViewModel)Ws().Section;
+                    st.Selected = st.Rows.First(r => r.Item.EnrollmentId.HasValue && r.Item.Grade == 1);
+                    st.OpenRecordCommand.Execute(null);
+                    var r = Rec();
+                    if (r.Rows.Count == 0 || r.Periods.Count == 0) throw new InvalidOperationException("sheet empty: " + r.Rows.Count + "x" + r.Periods.Count);
+                    var row = r.Rows.First(x => x.Editable);
+                    row.Cells[0].Level = row.Cells[0].Levels[1];
+                    if (row.Cells.Count > 1) row.Cells[1].Level = row.Cells[1].Levels[5]; // not applicable, explicitly entered
+                    row.Remark = "ملاحظه نمونه";
+                    r.Analysis = "تحلیل نمونه برای آزمون رابط کاربری";
+                    r.SaveAssessmentCommand.Execute(null);
+                    if (r.HasError || r.AssessmentDirty) throw new InvalidOperationException("assessment not saved");
+                });
+                Step("13d3-record-unsaved", () =>
+                {
+                    var r = Rec();
+                    r.Behavior = "متن ذخیره‌نشده";
+                    if (!r.AssessmentDirty) throw new InvalidOperationException("dirty state not shown");
+                });
+                Step("13d4-record-seasons", () =>
+                {
+                    var r = Rec();
+                    r.CancelAssessmentCommand.Execute(null);
+                    if (r.AssessmentDirty) throw new InvalidOperationException("cancel kept the edit");
+                    r.SelectedTab = 1;
+                    r.Seasons[0].State = r.Seasons[0].States[1]; r.Seasons[0].Text = "وضعیت نمونه پاییز";
+                    r.Seasons[2].State = r.Seasons[2].States[2];
+                    r.SaveSeasonsCommand.Execute(null);
+                    if (r.HasError) throw new InvalidOperationException("seasons not saved");
+                });
+                Step("13d5-record-visits", () =>
+                {
+                    var r = Rec();
+                    r.SelectedTab = 2;
+                    r.FollowUp = "پیگیری نمونه"; r.Visit = "دیدار نمونه";
+                    r.SaveVisitsCommand.Execute(null);
+                    if (r.HasError) throw new InvalidOperationException("visits not saved");
+                });
+                Step("13d6-record-talents", () =>
+                {
+                    var r = Rec();
+                    r.SelectedTab = 3;
+                    r.TalentCategories[0].Options[0].Selected = true;
+                    r.SaveTalentsCommand.Execute(null);
+                    if (r.HasError || !r.TalentCompleted) throw new InvalidOperationException("talents not saved");
+                });
+                Step("13d7-record-narrow", () =>
+                {
+                    var r = Rec();
+                    r.SelectedTab = 0;
+                    main.Width = 800; main.Height = 600; // the window minimum
+                });
+                Step("13d8-record-scaled-150", () =>
+                {
+                    // Simulated 150 % scaling of the content (not a physical DPI qualification).
+                    main.Width = 1100; main.Height = 760;
+                    if (main.Content is FrameworkElement root) root.LayoutTransform = new System.Windows.Media.ScaleTransform(1.5, 1.5);
+                });
+                Step("13d9-record-back", () =>
+                {
+                    if (main.Content is FrameworkElement root) root.LayoutTransform = null;
+                    Rec().BackCommand.Execute(null);
+                    var st = (StudentsViewModel)Ws().Section;
+                    if (st.Selected == null) throw new InvalidOperationException("list state not restored");
+                });
                 Step("13e-promotion-preview", () =>
                 {
                     Ws().PromotionCommand.Execute(null);

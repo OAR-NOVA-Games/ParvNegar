@@ -160,6 +160,19 @@ namespace ParvNegar.Application.Security
         public const string StudentSensitiveView = "student.sensitive.view";
         /// <summary>Changing target-group membership and «اولویت ایثارگری». Phase 3B, deny by default.</summary>
         public const string StudentSensitiveEdit = "student.sensitive.edit";
+        /// <summary>Educational assessment sheet: levels, subject remarks, behaviour and analysis text. Phase 4, deny by default.</summary>
+        public const string AssessmentView = "record.assessment.view";
+        /// <summary>Editing the assessment sheet. Never implies <see cref="AssessmentView"/>: an edit needs both.</summary>
+        public const string AssessmentEdit = "record.assessment.edit";
+        /// <summary>Seasonal status (fall, winter, spring) of the profile form. Phase 4, deny by default.</summary>
+        public const string SeasonView = "record.season.view";
+        public const string SeasonEdit = "record.season.edit";
+        /// <summary>The two visit texts of the profile form. Phase 4, deny by default.</summary>
+        public const string VisitView = "record.visit.view";
+        public const string VisitEdit = "record.visit.edit";
+        /// <summary>Talent and activity form. Phase 4, deny by default.</summary>
+        public const string TalentView = "record.talent.view";
+        public const string TalentEdit = "record.talent.edit";
         /// <summary>
         /// Full-dataset portable backup. Owner-only (owner decision O-BACKUP-PERM, 2026-11-30): never grantable, and a
         /// legacy grant row with this identifier is ignored by Demand. Permission-scoped exports are a separate future design.
@@ -172,6 +185,7 @@ namespace ParvNegar.Application.Security
         {
             StudentView, StudentCreate, StudentEdit, StudentDeleteRestore, EducationalRecords, PastoralRecords,
             Documents, Print, ExportPdf, YearPromote, YearManage, StudentIdentifierView, StudentSensitiveView, StudentSensitiveEdit,
+            AssessmentView, AssessmentEdit, SeasonView, SeasonEdit, VisitView, VisitEdit, TalentView, TalentEdit,
         };
 
         /// <summary>Reserved for future modules: identifiers fixed now, not grantable until the module exists.</summary>
@@ -192,11 +206,13 @@ namespace ParvNegar.Application.Security
         public const string PriorityCatalog = "owner.priority_catalog";
         /// <summary>Assessment-period catalog (EDU-03 / O-02).</summary>
         public const string AssessmentPeriods = "owner.assessment_periods";
+        /// <summary>Talent and activity catalog (TAL-01, Phase 4).</summary>
+        public const string TalentCatalog = "owner.talent_catalog";
 
         public static readonly string[] OwnerOnly =
         {
             AccountsManage, PermissionsAssign, DelegatePasswordReset, RecoveryManage, BackupCreate, BackupRestore, LicenseManage, SchoolIdentity, AuditView,
-            YearCorrection, PriorityCatalog, AssessmentPeriods,
+            YearCorrection, PriorityCatalog, AssessmentPeriods, TalentCatalog,
         };
 
         public static bool IsGrantable(string p) => Array.IndexOf(Grantable, p) >= 0;

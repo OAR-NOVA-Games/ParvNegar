@@ -25,17 +25,15 @@
 
         <!-- Header: product identity. Light: approved horizontal logo. Dark: approved app icon + product name
              (the brand kit has no product logo for dark surfaces; logos are never recolored). -->
-        <Border Grid.Row="0" Background="{DynamicResource Brush.Header}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1" Padding="28,12">
+        <Border Grid.Row="0" Background="{DynamicResource Brush.Header}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1" Padding="24,8">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" MinWidth="0" />
                 </Grid.ColumnDefinitions>
                 <Grid Grid.Column="0">
-                    <Image x:Name="ProductLogo" Height="56" RenderOptions.BitmapScalingMode="HighQuality"
-                           Source="pack://application:,,,/ParvNegar;component/Assets/Brand/ParvNegar-Logo-Horizontal-Transparent.png"
-                           Visibility="{Binding IsLightTheme, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="پرونگار" />
-                    <StackPanel x:Name="ProductMarkDark" Orientation="Horizontal" Height="56" Visibility="{Binding IsDarkTheme, Converter={StaticResource BoolToVisibility}}">
+                    <!-- One product mark in both themes (Phase 4 branding alignment): app icon + theme-coloured name and tagline. -->
+                    <StackPanel x:Name="ProductLogo" Orientation="Horizontal" Height="56" AutomationProperties.Name="پرونگار">
                         <Image Width="48" Height="48" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center"
                                Source="pack://application:,,,/ParvNegar;component/Assets/Brand/ParvNegar-AppIcon-256.png" AutomationProperties.Name="پرونگار" />
                         <StackPanel VerticalAlignment="Center" Margin="12,0,0,0">

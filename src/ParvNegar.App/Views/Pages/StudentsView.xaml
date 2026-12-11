@@ -33,7 +33,7 @@
                 <!-- Results -->
                 <Border Style="{StaticResource Card}" Width="420" Margin="0,0,16,16" Padding="12" VerticalAlignment="Top">
                     <StackPanel>
-                        <ListBox ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" MinHeight="260" MaxHeight="560" BorderThickness="0"
+                        <ListBox ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" MinHeight="120" MaxHeight="560" BorderThickness="0"
                                  AutomationProperties.Name="{x:Static vm:Strings.StudentsTitle}" AutomationProperties.AutomationId="StudentList">
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
@@ -45,6 +45,8 @@
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
+                        <TextBlock Style="{StaticResource Text.Small}" Margin="4,8" Text="{x:Static vm:Strings.NoStudentsFound}"
+                                   Visibility="{Binding NoRows, Converter={StaticResource BoolToVisibility}}" AutomationProperties.AutomationId="StudentListEmpty" />
                         <DockPanel Margin="0,8,0,0">
                             <Button Style="{StaticResource Button.Secondary}" DockPanel.Dock="Left" Content="{x:Static vm:Strings.PreviousPage}" Command="{Binding PreviousCommand}" />
                             <Button Style="{StaticResource Button.Secondary}" DockPanel.Dock="Right" Content="{x:Static vm:Strings.NextPage}" Command="{Binding NextCommand}" />
@@ -58,6 +60,8 @@
                     <StackPanel>
                         <WrapPanel>
                             <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.NewStudent}" Command="{Binding NewCommand}" AutomationProperties.AutomationId="NewStudent" />
+                            <Button Style="{StaticResource Button.Primary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.OpenRecord}" Command="{Binding OpenRecordCommand}"
+                                    Visibility="{Binding CanOpenRecord, Converter={StaticResource BoolToVisibility}}" AutomationProperties.AutomationId="OpenRecord" />
                         </WrapPanel>
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="12" /><ColumnDefinition /></Grid.ColumnDefinitions>

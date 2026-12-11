@@ -216,16 +216,18 @@ namespace ParvNegar.DevTool
                     {
                         // a: root anchors user pwFile expectedLegacyDigest. Upgrade check (Phase 3A -> 3B): the student rows a
                         // Phase 3A build digested (gen-digest of that build) are unchanged after the schema 4 migration.
+                        // An optional sixth argument "phase3b" selects the Phase 3B gen-digest formula (the 14 school tables of schema 4),
+                        // for the Phase 3B -> 4 upgrade check: those rows are unchanged after the schema 5 migration.
                         var r = LoginWait(sm, a[3], Read(a[4]));
                         if (!r.Ok || sm.State != AppState.Authenticated) return Line("LEGACY", false, "login " + r.Result + " " + sm.State);
-                        var legacy = LegacyDigest(sm);
+                        var legacy = a.Length > 6 && a[6] == "phase3b" ? TableDigest(sm, Phase3BTables) : LegacyDigest(sm);
                         var schema = sm.Run(sm.Token, Permissions.StudentView, (c, tx, actor) =>
                         {
                             using (var cmd = c.CreateCommand()) { cmd.Transaction = tx; cmd.CommandText = "SELECT max(version) FROM schema_migrations;"; return Convert.ToInt32(cmd.ExecuteScalar()); }
                         });
                         var v = sm.VerifyAudit(sm.Token);
                         return Line("LEGACY", legacy == a[5] && schema == ParvNegar.Storage.MigrationRunner.Embedded().Count && v.Intact,
-                            "schema " + schema + " audit " + (v.Intact ? "intact" : v.Problem) + " generation " + sm.GetSecurityStatus(sm.Token).GenerationNumber + " students " + (legacy == a[5] ? "equal" : "DIFFERENT"));
+                            "schema " + schema + " audit " + (v.Intact ? "intact" : v.Problem) + " generation " + sm.GetSecurityStatus(sm.Token).GenerationNumber + (a.Length > 6 && a[6] == "phase3b" ? " school records " : " students ") + (legacy == a[5] ? "equal" : "DIFFERENT"));
                     }
                     case "gen-oldkey":
                     {
@@ -238,17 +240,26 @@ namespace ParvNegar.DevTool
             }
         }
 
-        /// <summary>Every row of every school table (schema 4), so rotation, transfer and recovery across editions carry them all.</summary>
-        private static readonly string[] SchoolTables =
+        /// <summary>The school tables of schema 4 (Phase 3B), in the order the Phase 3B gen-digest used them.</summary>
+        private static readonly string[] Phase3BTables =
         {
             "school_profile", "academic_year", "teacher", "classroom", "student", "enrollment", "enrollment_guardian", "priority_option", "subject",
             "subject_offering", "assessment_period", "promotion_operation", "promotion_item", "year_correction",
         };
 
-        private static string Digest(SessionManager sm) => sm.Run(sm.Token, Permissions.StudentView, (c, tx, actor) =>
+        /// <summary>Every row of every school and student-record table (schema 5), so rotation, transfer and recovery across editions carry them all.</summary>
+        private static readonly string[] SchoolTables = Phase3BTables.Concat(new[]
+        {
+            "talent_category", "talent_option", "record_section", "assessment_entry", "assessment_remark", "assessment_summary",
+            "season_status", "visit_record", "talent_form", "talent_selection",
+        }).ToArray();
+
+        private static string Digest(SessionManager sm) => TableDigest(sm, SchoolTables);
+
+        private static string TableDigest(SessionManager sm, string[] tables) => sm.Run(sm.Token, Permissions.StudentView, (c, tx, actor) =>
         {
             var sb = new StringBuilder();
-            foreach (var t in SchoolTables)
+            foreach (var t in tables)
                 using (var cmd = c.CreateCommand())
                 {
                     cmd.Transaction = tx;
@@ -305,6 +316,26 @@ namespace ParvNegar.DevTool
                             YearId = y1, ClassId = k1, SetSensitive = true, TargetGroup = ParvNegar.Application.School.TargetGroupState.Yes, PriorityId = prio,
                             Guardians = { new ParvNegar.Application.School.GuardianInput { Relation = ParvNegar.Application.School.GuardianRelation.Mother, Name = "مادر آزمایشی " + i } },
                         })));
+                // Phase 4 records of the active year: assessment sheet, seasons, visits and the talent form for every student.
+                Ok(svc.ApplyTalentPreset(t));
+                var subject = svc.ListSubjects(t, y1, 5)[0].Id;
+                var periods = svc.ListPeriods(t, y1);
+                var option = svc.ListTalentCatalog(t)[2].Options[1].Id;
+                for (int i = 0; i < students.Count; i++)
+                {
+                    var e = svc.GetStudent(t, students[i]).Enrollments.Single().Id;
+                    var sheet = new ParvNegar.Application.School.AssessmentSheetInput { ExpectedVersion = 0, Remarks = { [subject] = "ملاحظه آزمایشی " + i }, Behavior = "تربیتی آزمایشی", Analysis = "تحلیل آزمایشی" };
+                    foreach (var p in periods)
+                        sheet.Cells.Add(new ParvNegar.Application.School.AssessmentCell { OfferingId = subject, PeriodId = p.Id, Level = (ParvNegar.Domain.AssessmentLevel)(1 + (i + p.Order) % 4) });
+                    Ok(svc.SaveAssessment(t, e, sheet));
+                    Ok(svc.SaveSeasons(t, e, new ParvNegar.Application.School.SeasonInput { ExpectedVersion = 0, Entries =
+                        { new ParvNegar.Application.School.SeasonEntry { Season = ParvNegar.Domain.Season.Fall, Text = "پاییز آزمایشی" },
+                          new ParvNegar.Application.School.SeasonEntry { Season = ParvNegar.Domain.Season.Spring, NotApplicable = true } } }));
+                    Ok(svc.SaveVisits(t, e, new ParvNegar.Application.School.VisitInput { ExpectedVersion = 0, FollowUp = "پیگیری آزمایشی", Visit = "دیدار آزمایشی" }));
+                    var talents = new ParvNegar.Application.School.TalentInput { ExpectedVersion = 0, Completed = true };
+                    if (i % 2 == 0) talents.Selected.Add(option);
+                    Ok(svc.SaveTalents(t, e, talents));
+                }
                 var y2 = Ok(svc.CreateYear(t, 1406));
                 var k2 = Ok(svc.CreateClass(t, y2, 6, "601", "ششم الف", teacher));
                 var req = svc.Search(t, new ParvNegar.Application.School.StudentQuery { YearId = y1 }).Items.Select(x => new ParvNegar.Application.School.PromotionRequestInput

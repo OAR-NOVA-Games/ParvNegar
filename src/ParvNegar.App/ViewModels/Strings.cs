@@ -377,8 +377,16 @@ namespace ParvNegar.App.ViewModels
                 case Permissions.StudentCreate: return "ثبت دانش‌آموز جدید";
                 case Permissions.StudentEdit: return "ویرایش اطلاعات دانش‌آموز";
                 case Permissions.StudentDeleteRestore: return "حذف و بازگردانی دانش‌آموز";
-                case Permissions.EducationalRecords: return "مدیریت سوابق آموزشی";
-                case Permissions.PastoralRecords: return "مدیریت سوابق پرورشی";
+                case Permissions.EducationalRecords: return "سوابق آموزشی (شناسه قدیمی، بدون اثر)";
+                case Permissions.PastoralRecords: return "سوابق پرورشی (شناسه قدیمی، بدون اثر)";
+                case Permissions.AssessmentView: return "مشاهده کارنامه و ارزشیابی آموزشی";
+                case Permissions.AssessmentEdit: return "ویرایش کارنامه و ارزشیابی آموزشی (همراه با مشاهده)";
+                case Permissions.SeasonView: return "مشاهده وضعیت تحصیلی فصلی";
+                case Permissions.SeasonEdit: return "ویرایش وضعیت تحصیلی فصلی (همراه با مشاهده)";
+                case Permissions.VisitView: return "مشاهده دیدار و بازدید";
+                case Permissions.VisitEdit: return "ویرایش دیدار و بازدید (همراه با مشاهده)";
+                case Permissions.TalentView: return "مشاهده استعدادها و فعالیت‌ها";
+                case Permissions.TalentEdit: return "ویرایش استعدادها و فعالیت‌ها (همراه با مشاهده)";
                 case Permissions.Documents: return "مدیریت مدارک";
                 case Permissions.Print: return "چاپ";
                 case Permissions.ExportPdf: return "خروجی PDF";
@@ -410,6 +418,8 @@ namespace ParvNegar.App.ViewModels
                 case AuditKinds.EnrollmentChange: return "تغییر ثبت‌نام سالانه";
                 case AuditKinds.PromotionCommit: return "انتقال به سال بعد";
                 case AuditKinds.YearCorrection: return "اصلاح سال بسته";
+                case AuditKinds.RecordChange: return "ذخیره پرونده سالانه";
+                case AuditKinds.TalentCatalog: return "فهرست استعدادها";
                 case AuditKinds.SessionLock: return "قفل نشست";
                 case AuditKinds.PasswordChange: return "تغییر رمز عبور";
                 case AuditKinds.PasswordReset: return "تعیین رمز موقت";

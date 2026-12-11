@@ -24,4 +24,5 @@
     <DataTemplate DataType="{x:Type vm:CatalogsViewModel}"><p:CatalogsView /></DataTemplate>
     <DataTemplate DataType="{x:Type vm:StudentsViewModel}"><p:StudentsView /></DataTemplate>
     <DataTemplate DataType="{x:Type vm:PromotionViewModel}"><p:PromotionView /></DataTemplate>
+    <DataTemplate DataType="{x:Type vm:StudentRecordViewModel}"><p:StudentRecordView /></DataTemplate>
 </ResourceDictionary>

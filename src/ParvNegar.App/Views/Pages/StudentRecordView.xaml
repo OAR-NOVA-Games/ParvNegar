@@ -1,0 +1,232 @@
+<UserControl x:Class="ParvNegar.App.Views.Pages.StudentRecordView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:ParvNegar.App.ViewModels"
+             xmlns:p="clr-namespace:ParvNegar.App.Views.Pages">
+    <!--
+      One enrollment's annual record (Phase 4). Each tab is shown only with its view permission; inputs are enabled only with
+      view + edit on a writable record (the services enforce the same rules). Explicit save/cancel per section, no modal dialogs.
+    -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel Margin="24,16" MaxWidth="1280">
+            <DockPanel>
+                <Button DockPanel.Dock="Left" Style="{StaticResource Button.Secondary}" Margin="0,0,12,0" VerticalAlignment="Center"
+                        Content="{x:Static vm:Strings.BackToStudents}" Command="{Binding BackCommand}" AutomationProperties.AutomationId="RecordBack" />
+                <TextBlock Style="{StaticResource Text.PageTitle}" Text="{x:Static vm:Strings.RecordTitle}" VerticalAlignment="Center" />
+            </DockPanel>
+            <TextBlock Style="{StaticResource Text.Body}" Text="{x:Static vm:Strings.RecordIntro}" />
+
+            <!-- Identity and enrollment context (stored once in Phase 3B; shown here read-only). -->
+            <Border Style="{StaticResource Card}" Padding="16,10" Margin="0,4,0,8" AutomationProperties.AutomationId="RecordIdentity">
+                <WrapPanel>
+                    <StackPanel Margin="0,0,28,4">
+                        <TextBlock Style="{StaticResource Text.Small}" Text="{x:Static vm:Strings.StudentLabel}" />
+                        <TextBlock Style="{StaticResource Text.Base}" FontWeight="Bold" Text="{Binding StudentName}" AutomationProperties.AutomationId="RecordStudentName" />
+                    </StackPanel>
+                    <StackPanel Margin="0,0,28,4">
+                        <TextBlock Style="{StaticResource Text.Small}" Text="{x:Static vm:Strings.FatherLabel}" />
+                        <TextBlock Style="{StaticResource Text.Base}" Text="{Binding FatherName}" />
+                    </StackPanel>
+                    <StackPanel Margin="0,0,28,4">
+                        <TextBlock Style="{StaticResource Text.Small}" Text="{x:Static vm:Strings.NationalIdLabel}" />
+                        <TextBlock Style="{StaticResource Text.Base}" Text="{Binding NationalIdText}" FlowDirection="LeftToRight" HorizontalAlignment="Right" AutomationProperties.AutomationId="RecordNationalId" />
+                    </StackPanel>
+                    <StackPanel Margin="0,0,28,4">
+                        <TextBlock Style="{StaticResource Text.Small}" Text="{x:Static vm:Strings.YearLabel}" />
+                        <TextBlock Style="{StaticResource Text.Base}" Text="{Binding YearText}" />
+                    </StackPanel>
+                    <StackPanel Margin="0,0,28,4">
+                        <TextBlock Style="{StaticResource Text.Small}" Text="{x:Static vm:Strings.ClassLabel}" />
+                        <TextBlock Style="{StaticResource Text.Base}" Text="{Binding ClassText}" />
+                    </StackPanel>
+                    <StackPanel Margin="0,0,28,4">
+                        <TextBlock Style="{StaticResource Text.Small}" Text="{x:Static vm:Strings.TeacherLabel}" />
+                        <TextBlock Style="{StaticResource Text.Base}" Text="{Binding TeacherText}" />
+                    </StackPanel>
+                </WrapPanel>
+            </Border>
+
+            <p:MessageBanner />
+            <Border Style="{StaticResource Message.Warning}" Visibility="{Binding IsReadOnly, Converter={StaticResource BoolToVisibility}}" AutomationProperties.AutomationId="RecordLocked">
+                <TextBlock Style="{StaticResource Text.Base}" TextWrapping="Wrap" Text="{Binding LockText}" />
+            </Border>
+            <Border Style="{StaticResource Message.Warning}" Visibility="{Binding NoAccess, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Style="{StaticResource Text.Base}" TextWrapping="Wrap" Text="{x:Static vm:Strings.NoRecordAccess}" />
+            </Border>
+
+            <TabControl SelectedIndex="{Binding SelectedTab}" AutomationProperties.AutomationId="RecordTabs">
+                <!-- Form A: assessment sheet -->
+                <TabItem Header="{x:Static vm:Strings.TabAssessment}" Visibility="{Binding ShowAssessment, Converter={StaticResource BoolToVisibility}}" AutomationProperties.AutomationId="TabAssessment">
+                    <StackPanel>
+                        <Border Style="{StaticResource Message.Warning}" Visibility="{Binding NoPeriods, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Style="{StaticResource Text.Base}" TextWrapping="Wrap" Text="{x:Static vm:Strings.NoPeriods}" />
+                        </Border>
+                        <Border Style="{StaticResource Message.Warning}" Visibility="{Binding NoSubjects, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Style="{StaticResource Text.Base}" TextWrapping="Wrap" Text="{x:Static vm:Strings.NoSubjects}" />
+                        </Border>
+                        <Border Style="{StaticResource Card}" Padding="12">
+                            <!-- Every period gets its own column; many periods scroll sideways and are never merged or truncated. -->
+                            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Focusable="False" Grid.IsSharedSizeScope="True">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition SharedSizeGroup="No" Width="44" />
+                                            <ColumnDefinition SharedSizeGroup="Subject" Width="190" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition SharedSizeGroup="Remark" Width="210" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Style="{StaticResource Text.ColumnHeader}" Text="{x:Static vm:Strings.RowNumber}" />
+                                        <TextBlock Grid.Column="1" Style="{StaticResource Text.ColumnHeader}" Text="{x:Static vm:Strings.SheetSubjects}" />
+                                        <ItemsControl Grid.Column="2" ItemsSource="{Binding Periods}" Focusable="False" AutomationProperties.AutomationId="AssessmentPeriods">
+                                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Width="148" Margin="4,0">
+                                                        <TextBlock Style="{StaticResource Text.ColumnHeader}" Text="{Binding Name}" TextWrapping="Wrap" />
+                                                        <TextBlock Style="{StaticResource Text.Small}" Text="{Binding Range}" TextWrapping="Wrap" />
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Grid.Column="3" Margin="4,0" Style="{StaticResource Text.ColumnHeader}" Text="{x:Static vm:Strings.Remarks}" />
+                                    </Grid>
+                                    <ItemsControl ItemsSource="{Binding Rows}" Focusable="False" KeyboardNavigation.TabNavigation="Continue" AutomationProperties.AutomationId="AssessmentRows">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0" Padding="0,6">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition SharedSizeGroup="No" Width="44" />
+                                                            <ColumnDefinition SharedSizeGroup="Subject" Width="190" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition SharedSizeGroup="Remark" Width="210" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Style="{StaticResource Text.Base}" VerticalAlignment="Center" Text="{Binding Number}" />
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                            <TextBlock Style="{StaticResource Text.Base}" Text="{Binding Name}" TextWrapping="Wrap" />
+                                                            <TextBlock Style="{StaticResource Text.Small}" Text="{Binding Note}" TextWrapping="Wrap" Visibility="{Binding HasNote, Converter={StaticResource BoolToVisibility}}" />
+                                                        </StackPanel>
+                                                        <ItemsControl Grid.Column="2" ItemsSource="{Binding Cells}" Focusable="False" KeyboardNavigation.TabNavigation="Continue">
+                                                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate>
+                                                                    <ComboBox Width="148" Margin="4,0" ItemsSource="{Binding Levels}" SelectedItem="{Binding Level}" DisplayMemberPath="Name"
+                                                                              IsEnabled="{Binding Editable}" AutomationProperties.Name="{Binding AccessibleName}" />
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                        <TextBox Grid.Column="3" Margin="4,0" Text="{Binding Remark, UpdateSourceTrigger=PropertyChanged}" MaxLength="500" TextWrapping="Wrap"
+                                                                 IsEnabled="{Binding Editable}" AutomationProperties.Name="{Binding RemarkName}" />
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Border>
+                        <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.Behavior}" Target="{Binding ElementName=BehaviorBox}" />
+                        <TextBlock Style="{StaticResource Text.Small}" TextWrapping="Wrap" Text="{x:Static vm:Strings.BehaviorPending}" />
+                        <TextBox x:Name="BehaviorBox" Style="{StaticResource TextBox.Multiline}" MinHeight="64" Text="{Binding Behavior, UpdateSourceTrigger=PropertyChanged}" MaxLength="1000"
+                                 IsEnabled="{Binding CanEditAssessment}" AutomationProperties.Name="{x:Static vm:Strings.Behavior}" AutomationProperties.AutomationId="AssessmentBehavior" />
+                        <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.Analysis}" Target="{Binding ElementName=AnalysisBox}" />
+                        <TextBox x:Name="AnalysisBox" Style="{StaticResource TextBox.Multiline}" Text="{Binding Analysis, UpdateSourceTrigger=PropertyChanged}" MaxLength="2000"
+                                 IsEnabled="{Binding CanEditAssessment}" AutomationProperties.Name="{x:Static vm:Strings.Analysis}" AutomationProperties.AutomationId="AssessmentAnalysis" />
+                        <WrapPanel Margin="0,12,0,0">
+                            <Button Style="{StaticResource Button.Primary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.SaveSection}" Command="{Binding SaveAssessmentCommand}" AutomationProperties.AutomationId="SaveAssessment" />
+                            <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.CancelSection}" Command="{Binding CancelAssessmentCommand}" AutomationProperties.AutomationId="CancelAssessment" />
+                            <TextBlock Style="{StaticResource Text.Small}" VerticalAlignment="Center" Margin="8,0,8,8" Foreground="{DynamicResource Brush.Warning}" FontWeight="Bold"
+                                       Text="{x:Static vm:Strings.Unsaved}" Visibility="{Binding AssessmentDirty, Converter={StaticResource BoolToVisibility}}" AutomationProperties.AutomationId="AssessmentDirty" />
+                            <TextBlock Style="{StaticResource Text.Small}" VerticalAlignment="Center" Margin="8,0,0,8" Text="{Binding AssessmentVersionText}" />
+                        </WrapPanel>
+                    </StackPanel>
+                </TabItem>
+
+                <!-- Form B: seasonal status, entered independently -->
+                <TabItem Header="{x:Static vm:Strings.TabSeasons}" Visibility="{Binding ShowSeasons, Converter={StaticResource BoolToVisibility}}" AutomationProperties.AutomationId="TabSeasons">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Text.Body}" Text="{x:Static vm:Strings.SeasonsIntro}" />
+                        <ItemsControl ItemsSource="{Binding Seasons}" Focusable="False" KeyboardNavigation.TabNavigation="Continue" AutomationProperties.AutomationId="SeasonRows">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Card}" Padding="12" Margin="0,0,0,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" MinWidth="90" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource Text.Base}" FontWeight="Bold" VerticalAlignment="Center" Text="{Binding Name}" Margin="0,0,12,0" />
+                                            <ComboBox Grid.Column="1" Width="150" Margin="0,0,12,0" VerticalAlignment="Top" ItemsSource="{Binding States}" SelectedItem="{Binding State}" DisplayMemberPath="Name"
+                                                      IsEnabled="{Binding Editable}" AutomationProperties.Name="{Binding Name}" />
+                                            <TextBox Grid.Column="2" MinHeight="38" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" MaxLength="200" TextWrapping="Wrap"
+                                                     IsEnabled="{Binding TextEnabled}" AutomationProperties.Name="{Binding Name}" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <WrapPanel Margin="0,8,0,0">
+                            <Button Style="{StaticResource Button.Primary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.SaveSection}" Command="{Binding SaveSeasonsCommand}" AutomationProperties.AutomationId="SaveSeasons" />
+                            <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.CancelSection}" Command="{Binding CancelSeasonsCommand}" AutomationProperties.AutomationId="CancelSeasons" />
+                            <TextBlock Style="{StaticResource Text.Small}" VerticalAlignment="Center" Margin="8,0,0,8" Foreground="{DynamicResource Brush.Warning}" FontWeight="Bold"
+                                       Text="{x:Static vm:Strings.Unsaved}" Visibility="{Binding SeasonsDirty, Converter={StaticResource BoolToVisibility}}" />
+                        </WrapPanel>
+                    </StackPanel>
+                </TabItem>
+
+                <!-- Form B: the two visit fields stay separate -->
+                <TabItem Header="{x:Static vm:Strings.TabVisits}" Visibility="{Binding ShowVisits, Converter={StaticResource BoolToVisibility}}" AutomationProperties.AutomationId="TabVisits">
+                    <StackPanel>
+                        <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.VisitFollowUp}" Target="{Binding ElementName=FollowBox}" />
+                        <TextBox x:Name="FollowBox" Style="{StaticResource TextBox.Multiline}" Text="{Binding FollowUp, UpdateSourceTrigger=PropertyChanged}" MaxLength="4000"
+                                 IsEnabled="{Binding CanEditVisits}" AutomationProperties.Name="{x:Static vm:Strings.VisitFollowUp}" AutomationProperties.AutomationId="VisitFollowUp" />
+                        <Label Style="{StaticResource Text.Label}" Content="{x:Static vm:Strings.VisitLog}" Target="{Binding ElementName=VisitBox}" />
+                        <TextBox x:Name="VisitBox" Style="{StaticResource TextBox.Multiline}" Text="{Binding Visit, UpdateSourceTrigger=PropertyChanged}" MaxLength="4000"
+                                 IsEnabled="{Binding CanEditVisits}" AutomationProperties.Name="{x:Static vm:Strings.VisitLog}" AutomationProperties.AutomationId="VisitLog" />
+                        <WrapPanel Margin="0,12,0,0">
+                            <Button Style="{StaticResource Button.Primary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.SaveSection}" Command="{Binding SaveVisitsCommand}" AutomationProperties.AutomationId="SaveVisits" />
+                            <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.CancelSection}" Command="{Binding CancelVisitsCommand}" AutomationProperties.AutomationId="CancelVisits" />
+                            <TextBlock Style="{StaticResource Text.Small}" VerticalAlignment="Center" Margin="8,0,0,8" Foreground="{DynamicResource Brush.Warning}" FontWeight="Bold"
+                                       Text="{x:Static vm:Strings.Unsaved}" Visibility="{Binding VisitsDirty, Converter={StaticResource BoolToVisibility}}" />
+                        </WrapPanel>
+                    </StackPanel>
+                </TabItem>
+
+                <!-- Form C: talents and activities -->
+                <TabItem Header="{x:Static vm:Strings.TabTalents}" Visibility="{Binding ShowTalents, Converter={StaticResource BoolToVisibility}}" AutomationProperties.AutomationId="TabTalents">
+                    <StackPanel>
+                        <Border Style="{StaticResource Message.Warning}" Visibility="{Binding NoTalentCatalog, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Style="{StaticResource Text.Base}" TextWrapping="Wrap" Text="{x:Static vm:Strings.TalentNoCatalog}" />
+                        </Border>
+                        <CheckBox Margin="0,0,0,8" Content="{x:Static vm:Strings.TalentCompleted}" IsChecked="{Binding TalentCompleted}" IsEnabled="{Binding CanEditTalents}" AutomationProperties.AutomationId="TalentCompleted" />
+                        <TextBlock Style="{StaticResource Text.Small}" Text="{x:Static vm:Strings.TalentNotStarted}" Visibility="{Binding TalentNotStarted, Converter={StaticResource BoolToVisibility}}" />
+                        <ItemsControl ItemsSource="{Binding TalentCategories}" Focusable="False" KeyboardNavigation.TabNavigation="Continue" AutomationProperties.AutomationId="TalentCategories">
+                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Card}" Padding="12" Margin="0,0,12,12" MinWidth="220" MaxWidth="380" VerticalAlignment="Top">
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Text.Base}" FontWeight="Bold" Text="{Binding Label}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                                            <ItemsControl ItemsSource="{Binding Options}" Focusable="False">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <CheckBox Margin="0,3" IsChecked="{Binding Selected}" IsEnabled="{Binding Editable}" AutomationProperties.Name="{Binding Label}">
+                                                            <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                                                        </CheckBox>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <WrapPanel Margin="0,4,0,0">
+                            <Button Style="{StaticResource Button.Primary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.SaveSection}" Command="{Binding SaveTalentsCommand}" AutomationProperties.AutomationId="SaveTalents" />
+                            <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Content="{x:Static vm:Strings.CancelSection}" Command="{Binding CancelTalentsCommand}" AutomationProperties.AutomationId="CancelTalents" />
+                            <TextBlock Style="{StaticResource Text.Small}" VerticalAlignment="Center" Margin="8,0,0,8" Foreground="{DynamicResource Brush.Warning}" FontWeight="Bold"
+                                       Text="{x:Static vm:Strings.Unsaved}" Visibility="{Binding TalentsDirty, Converter={StaticResource BoolToVisibility}}" />
+                        </WrapPanel>
+                    </StackPanel>
+                </TabItem>
+            </TabControl>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -688,7 +688,7 @@ namespace ParvNegar.Application.Tests
                     using (var stage = new TempDir("p3b-stage"))
                     using (var info = BackupArchive.RestoreToStaging(arc, Encoding.UTF8.GetBytes("fresh backup passphrase 1405 ok"), stage.File("s"), null))
                     {
-                        Assert.Equal(4, info.SchemaVersion);
+                        Assert.Equal(5, info.SchemaVersion);
                         using (var lmk = ParvNegar.Security.LocalMasterKey.FromBytes(info.GetKeyEntry("keys/lmk")))
                         using (var c = EncryptedDatabase.Open(Path.Combine(stage.File("s"), "database", "parvnegar.db"), lmk.DatabaseKey()))
                         {
@@ -719,6 +719,9 @@ namespace ParvNegar.Application.Tests
         {
             "school_profile", "academic_year", "classroom", "teacher", "student", "enrollment", "enrollment_guardian", "priority_option", "subject",
             "subject_offering", "assessment_period", "promotion_operation", "promotion_item", "year_correction",
+            // schema 5 (Phase 4)
+            "talent_category", "talent_option", "record_section", "assessment_entry", "assessment_remark", "assessment_summary",
+            "season_status", "visit_record", "talent_form", "talent_selection",
         };
 
         private static void PopulateEverything(Sch s)
@@ -731,6 +734,19 @@ namespace ParvNegar.Application.Tests
                 YearId = s.Year, ClassId = s.Class1, SetSensitive = true, TargetGroup = TargetGroupState.Yes, PriorityId = prio,
                 Guardians = { new GuardianInput { Relation = GuardianRelation.Mother, Name = "مادر", Education = "لیسانس" } },
             }));
+            // Phase 4 records of the active year (every schema 5 table gets at least one row).
+            var e = s.EnrollmentOf(a, s.Year);
+            var subject = s.Svc.ListSubjects(s.T, s.Year, 1)[0].Id;
+            var period = s.Svc.ListPeriods(s.T, s.Year)[0].Id;
+            Assert.True(s.Svc.ApplyTalentPreset(s.T).Ok);
+            Assert.True(s.Svc.SaveAssessment(s.T, e, new AssessmentSheetInput
+            {
+                ExpectedVersion = 0, Cells = { new AssessmentCell { OfferingId = subject, PeriodId = period, Level = AssessmentLevel.Good } },
+                Remarks = { [subject] = "ملاحظه" }, Behavior = "تربیتی", Analysis = "تحلیل",
+            }).Ok);
+            Assert.True(s.Svc.SaveSeasons(s.T, e, new SeasonInput { ExpectedVersion = 0, Entries = { new SeasonEntry { Season = Season.Fall, Text = "پاییز" } } }).Ok);
+            Assert.True(s.Svc.SaveVisits(s.T, e, new VisitInput { ExpectedVersion = 0, FollowUp = "پیگیری", Visit = "دیدار" }).Ok);
+            Assert.True(s.Svc.SaveTalents(s.T, e, new TalentInput { ExpectedVersion = 0, Completed = true, Selected = { s.Svc.ListTalentCatalog(s.T)[0].Options[0].Id } }).Ok);
             var next = Sch.Ok(s.Svc.CreateYear(s.T, 1406));
             var k = Sch.Ok(s.Svc.CreateClass(s.T, next, 2, "201", "دوم", null));
             Assert.True(s.Svc.CommitPromotion(s.T, Guid.NewGuid(), s.Year, next, new List<PromotionRequestInput>
