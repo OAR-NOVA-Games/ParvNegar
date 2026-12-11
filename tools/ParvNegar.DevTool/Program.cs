@@ -152,7 +152,25 @@ namespace ParvNegar.DevTool
                 X("INSERT INTO assessment_period(id, academic_year_id, name, display_order, start_date, end_date, created_utc) VALUES ($i, $y, $n, $o, $a, $b, 't');",
                   ("$i", "aaaaaaaa-aaaa-4aaa-8aaa-00000000000" + (++order)), ("$y", year), ("$n", pr.Name), ("$o", order),
                   ("$a", ParvNegar.Domain.AssessmentPeriodRules.IsoDate(pr.Start)), ("$b", ParvNegar.Domain.AssessmentPeriodRules.IsoDate(pr.End)));
+            // Schema 5 (Phase 4) records: assessment cell, remark and texts, seasonal status, visit texts and the talent form.
+            var acc = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"; // synthetic editor account of this data set (no envelope, cannot sign in)
+            X("INSERT INTO account(id, username, display_name, role, status, envelope_id, envelope_revision, must_change_password, authz_version, created_utc, updated_utc) " +
+              "VALUES ($a, 'editor.synthetic', 'ویرایشگر آزمایشی', 2, 2, NULL, 0, 1, 1, 't', 't');", ("$a", acc));
+            for (int section = 1; section <= 4; section++)
+                X("INSERT INTO record_section(enrollment_id, section, version, updated_utc, updated_by) VALUES ($e, $s, 1, 't', $a);", ("$e", enr), ("$s", section), ("$a", acc));
+            X("INSERT INTO assessment_entry(enrollment_id, offering_id, period_id, level) VALUES ($e, '99999999-9999-4999-8999-999999999999', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002', 9);", ("$e", enr));
+            X("INSERT INTO assessment_entry(enrollment_id, offering_id, period_id, level) VALUES ($e, '99999999-9999-4999-8999-999999999999', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 3);", ("$e", enr));
+            X("INSERT INTO assessment_remark(enrollment_id, offering_id, remark) VALUES ($e, '99999999-9999-4999-8999-999999999999', $r);", ("$e", enr), ("$r", RecordRemark));
+            X("INSERT INTO assessment_summary(enrollment_id, behavior_text, analysis_text) VALUES ($e, NULL, $t);", ("$e", enr), ("$t", RecordAnalysis));
+            X("INSERT INTO season_status(enrollment_id, season, state, status_text) VALUES ($e, 1, 1, 'پاییز آزمایشی'), ($e, 3, 2, NULL);", ("$e", enr));
+            X("INSERT INTO visit_record(enrollment_id, follow_up_text, visit_text) VALUES ($e, $f, NULL);", ("$e", enr), ("$f", RecordFollowUp));
+            X("INSERT INTO talent_category(id, school_id, label, display_order, created_utc, updated_utc) VALUES ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', $s, 'ورزشی', 1, 't', 't');", ("$s", school));
+            X("INSERT INTO talent_option(id, category_id, label, display_order, created_utc, updated_utc) VALUES ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'شطرنج', 1, 't', 't');");
+            X("INSERT INTO talent_form(enrollment_id, completed_utc) VALUES ($e, 't');", ("$e", enr));
+            X("INSERT INTO talent_selection(enrollment_id, option_id) VALUES ($e, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc');", ("$e", enr));
         }
+
+        private const string RecordRemark = "ملاحظه آزمایشی", RecordAnalysis = "تحلیل آزمایشی\nسطر دوم", RecordFollowUp = "پیگیری آزمایشی";
 
         private const string GuardianName = "مادر آزمایشی", SchoolPriority = "گزینه آزمایشی", SchoolNote = "یادداشت آزمایشی";
 
@@ -242,6 +260,16 @@ namespace ParvNegar.DevTool
                 if (Q(c, "SELECT group_concat(name, '/') FROM (SELECT name FROM assessment_period ORDER BY display_order);") != "مهر تا آذر/دی تا اسفند") throw new Exception("periods mismatch");
                 if (Q(c, "SELECT s.first_name || '|' || s.family_name || '|' || t.name || '|' || o.display_name FROM student s, classroom k JOIN teacher t ON t.id = k.teacher_id, subject_offering o;")
                     != "دانش‌آموز|آزمایشی|آموزگار آزمایشی|درس آزمایشی") throw new Exception("identity or catalog mismatch");
+                // Schema 5 student records (Phase 4).
+                if (Q(c, "SELECT group_concat(level, '/') FROM (SELECT level FROM assessment_entry ORDER BY period_id);") != "3/9") throw new Exception("assessment levels mismatch");
+                if (Q(c, "SELECT r.remark || '|' || COALESCE(m.behavior_text, '-') || '|' || m.analysis_text FROM assessment_remark r, assessment_summary m;")
+                    != RecordRemark + "|-|" + RecordAnalysis) throw new Exception("assessment text mismatch");
+                if (Q(c, "SELECT group_concat(season || ':' || state || ':' || COALESCE(status_text, '-'), '/') FROM (SELECT * FROM season_status ORDER BY season);") != "1:1:پاییز آزمایشی/3:2:-")
+                    throw new Exception("seasons mismatch");
+                if (Q(c, "SELECT follow_up_text || '|' || COALESCE(visit_text, '-') FROM visit_record;") != RecordFollowUp + "|-") throw new Exception("visits mismatch");
+                if (Q(c, "SELECT k.label || '|' || o.label FROM talent_selection s JOIN talent_option o ON o.id = s.option_id JOIN talent_category k ON k.id = o.category_id;") != "ورزشی|شطرنج")
+                    throw new Exception("talents mismatch");
+                if (Q(c, "SELECT group_concat(section || ':' || version, '/') FROM (SELECT * FROM record_section ORDER BY section);") != "1:1/2:1/3:1/4:1") throw new Exception("record versions mismatch");
                 if (Q(c, "SELECT count(*) FROM pragma_foreign_key_check;") != "0") throw new Exception("foreign keys");
                 var ver = MigrationRunner.CurrentVersion(c);
                 var ic = Q(c, "PRAGMA integrity_check;");

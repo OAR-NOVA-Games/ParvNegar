@@ -469,6 +469,39 @@ namespace ParvNegar.Application.Tests
             }
         }
 
+        // ------------------------------------------------------------------ source fidelity
+
+        [Fact]
+        public void Every_source_field_is_mapped_exactly_once_and_unknown_fields_are_isolated_not_invented()
+        {
+            var doc = FindRepoFile("docs", "phase-00", "SOURCE-FIELD-MAP.md");
+            Assert.NotNull(doc); // the map is part of the repository
+            var ids = System.IO.File.ReadAllLines(doc)
+                .Select(l => System.Text.RegularExpressions.Regex.Match(l, @"^\| (EDU-[A-Z0-9-]+|PRF-[A-Z/-]+|SIG-[A-Z]+|TAL-[A-Z]+) \|"))
+                .Where(m => m.Success).Select(m => m.Groups[1].Value).ToList();
+            Assert.Equal(39, ids.Count);
+            Assert.Equal(ids.OrderBy(x => x, StringComparer.Ordinal), SourceFieldMap.All.Select(m => m.FieldId).OrderBy(x => x, StringComparer.Ordinal));
+            Assert.Equal(SourceFieldMap.All.Count, SourceFieldMap.All.Select(m => m.FieldId).Distinct().Count());
+            Assert.All(SourceFieldMap.All, m => Assert.False(string.IsNullOrWhiteSpace(m.Target)));
+            // Fields whose source cells are empty in every sample are isolated, never given invented options.
+            Assert.Equal(new[] { "EDU-BEHAV", "PRF-SEASON-FALL", "PRF-SEASON-SPRING", "PRF-SEASON-WINTER" },
+                SourceFieldMap.All.Where(m => m.Status == SourceFieldStatus.Isolated).Select(m => m.FieldId).OrderBy(x => x, StringComparer.Ordinal));
+            Assert.Equal(SourceFieldStatus.NotModelled, SourceFieldMap.Find("EDU-T0-R17").Status);
+            Assert.Equal(SourceFieldStatus.Deferred, SourceFieldMap.Find("PRF-PHOTO").Status);
+            // The two visit sections are separate columns.
+            Assert.NotEqual(SourceFieldMap.Find("PRF-VISIT-FOLLOWUP").Target, SourceFieldMap.Find("PRF-VISIT-LOG").Target);
+        }
+
+        private static string FindRepoFile(params string[] parts)
+        {
+            for (var d = new System.IO.DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+            {
+                var f = System.IO.Path.Combine(new[] { d.FullName }.Concat(parts).ToArray());
+                if (System.IO.File.Exists(f)) return f;
+            }
+            return null;
+        }
+
         // ------------------------------------------------------------------ privacy
 
         [Fact]
